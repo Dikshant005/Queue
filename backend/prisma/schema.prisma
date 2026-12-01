@@ -111,6 +111,7 @@ model User {
   appointments    Appointment[]
   queueTokens     QueueToken[]
   reviews         Review[]
+  authSessions    AuthSession[]
 
   @@map("users")
 }
@@ -192,16 +193,26 @@ model UserDevice {
 }
 
 model OtpRequest {
-  id         String   @id @default(uuid()) @db.Uuid
-  phone      String
-  otpCode    String   @map("otp_code")
-  attempts   Int      @default(0)
-  isVerified Boolean  @default(false) @map("is_verified")
-  expiresAt  DateTime @map("expires_at")
-  createdAt  DateTime @default(now()) @map("created_at")
+  id             String   @id @default(uuid()) @db.Uuid
+  phone          String
+  purpose        String
+  fullName       String?  @map("full_name")
+  otpHash        String   @map("otp_hash")
+  deliveryStatus String   @default("pending") @map("delivery_status")
+  attempts       Int      @default(0)
+  isVerified     Boolean  @default(false) @map("is_verified")
+  expiresAt      DateTime @map("expires_at")
+  createdAt      DateTime @default(now()) @map("created_at")
 
   @@index([phone, createdAt])
   @@map("otp_requests")
+}
+
+model SmsTrialUsage {
+  id            Int @id @default(1)
+  reservedSends Int @default(0) @map("reserved_sends")
+
+  @@map("sms_trial_usage")
 }
 
 model Notification {
@@ -366,4 +377,20 @@ model Review {
   queueToken    QueueToken?  @relation(fields: [queueTokenId], references: [id], onDelete: SetNull)
 
   @@map("reviews")
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @unique @map("refresh_token_hash")
+  expiresAt        DateTime  @map("expires_at")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_sessions")
 }
