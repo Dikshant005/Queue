@@ -1,0 +1,40 @@
+import "dotenv/config";
+import express, { type Request, type Response } from "express";
+import cors from "cors";
+import helmet from "helmet";
+import morgan from "morgan";
+import { prisma } from "./lib/prisma.js";
+import { apiErrorMiddleware } from "./middleware/api_error_middleware.js";
+import { authRoutes } from "./routes/auth_routes.js";
+import { customerHomeRoutes } from "./routes/customer_home_routes.js";
+import { discoveryRoutes } from "./routes/discovery_routes.js";
+
+const app = express();
+
+app.use(helmet());
+app.use(cors());
+app.use(express.json());
+app.use(morgan("dev"));
+app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1", customerHomeRoutes);
+app.use("/api/v1", discoveryRoutes);
+
+app.get("/", async (_req: Request, res: Response) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    return res.json({ status: "ok", database: "connected" });
+  } catch (error) {
+    console.error("Database health check failed:", error);
+    return res.status(503).json({
+      status: "degraded",
+      database: "disconnected",
+    });
+  }
+});
+
+app.use((_req, res) => {
+  res.status(404).json({ status: "NOT_FOUND" });
+});
+app.use(apiErrorMiddleware);
+
+export { app };

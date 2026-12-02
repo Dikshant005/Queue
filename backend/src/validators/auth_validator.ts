@@ -1,8 +1,10 @@
 import * as z from "zod";
+import { isDevelopmentOtpTestPhone } from "../utils/development_otp.js";
 
-const phoneSchema = z.string().regex(/^[6-9]\d{9}$/, {
-  message: "Invalid phone number format",
-});
+const phoneSchema = z.string().refine(
+  (phone) => /^[6-9]\d{9}$/.test(phone) || isDevelopmentOtpTestPhone(phone),
+  { message: "Invalid phone number format" },
+);
 
 export const sendSignupOtpSchema = z.object({
   fullName: z.string().trim().min(1, "Full name is required").max(100),

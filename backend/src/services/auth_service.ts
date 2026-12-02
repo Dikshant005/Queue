@@ -20,6 +20,7 @@ import {
   reserveTextplateTrialSend,
   sendTextplateSms,
 } from "./textplate_sms_provider.js";
+import { getDevelopmentOtpTestCode } from "../utils/development_otp.js";
 
 type AuthSessionClient = Pick<Prisma.TransactionClient, "authSession">;
 
@@ -178,11 +179,17 @@ const deliverOtpRequest = async (
   phone: string,
   otp: string,
   request: OtpRequestStoredResult,
+  isTestOtp: boolean,
 ): Promise<
   | OtpRequestStoredResult
   | { status: "SMS_QUOTA_EXHAUSTED" }
   | { status: "SMS_DELIVERY_FAILED" }
 > => {
+  if (isTestOtp) {
+    await updateOtpDeliveryStatus(request.requestId, "sent");
+    return request;
+  }
+
   const reserved = await reserveTextplateTrialSend();
   if (!reserved) {
     await updateOtpDeliveryStatus(request.requestId, "failed");
@@ -215,7 +222,8 @@ export const sendSignupOtp = async (
       return { status: "PHONE_ALREADY_REGISTERED" as const };
     }
 
-    const otp = generateOtp();
+    const testOtp = getDevelopmentOtpTestCode(phone);
+    const otp = testOtp ?? generateOtp();
     const storedRequest = await storeOtpRequest(
       phone,
       otp,
@@ -226,6 +234,7 @@ export const sendSignupOtp = async (
     return {
       status: "OTP_SENT" as const,
       otp,
+      isTestOtp: testOtp !== null,
       requestId: storedRequest.id,
       expiresAt: storedRequest.expiresAt,
     };
@@ -234,11 +243,16 @@ export const sendSignupOtp = async (
     return request;
   }
 
-  return deliverOtpRequest(phone, request.otp, {
-    status: "OTP_SENT",
-    requestId: request.requestId,
-    expiresAt: request.expiresAt,
-  });
+  return deliverOtpRequest(
+    phone,
+    request.otp,
+    {
+      status: "OTP_SENT",
+      requestId: request.requestId,
+      expiresAt: request.expiresAt,
+    },
+    request.isTestOtp,
+  );
 };
 
 export type SendLoginOtpResult =
@@ -261,7 +275,8 @@ export const sendLoginOtp = async (
       return { status: "CUSTOMER_NOT_FOUND" as const };
     }
 
-    const otp = generateOtp();
+    const testOtp = getDevelopmentOtpTestCode(phone);
+    const otp = testOtp ?? generateOtp();
     const storedRequest = await storeOtpRequest(
       phone,
       otp,
@@ -272,6 +287,7 @@ export const sendLoginOtp = async (
     return {
       status: "OTP_SENT" as const,
       otp,
+      isTestOtp: testOtp !== null,
       requestId: storedRequest.id,
       expiresAt: storedRequest.expiresAt,
     };
@@ -280,11 +296,16 @@ export const sendLoginOtp = async (
     return request;
   }
 
-  return deliverOtpRequest(phone, request.otp, {
-    status: "OTP_SENT",
-    requestId: request.requestId,
-    expiresAt: request.expiresAt,
-  });
+  return deliverOtpRequest(
+    phone,
+    request.otp,
+    {
+      status: "OTP_SENT",
+      requestId: request.requestId,
+      expiresAt: request.expiresAt,
+    },
+    request.isTestOtp,
+  );
 };
 
 export type AuthenticatedCustomer = {
