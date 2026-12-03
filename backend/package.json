@@ -8,7 +8,7 @@
     "build": "tsc",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test test/home_api.test.ts test/discovery_api.test.ts",
+    "test": "tsx --test test/home_api.test.ts test/discovery_api.test.ts test/favorites_api.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts"
