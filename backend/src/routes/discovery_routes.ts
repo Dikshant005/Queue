@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   getBranch,
+  getBranchQueue,
   getBranchServices,
   getBusiness,
   getBusinessBranches,
@@ -16,6 +17,7 @@ router.get("/categories/:categoryId/businesses", getCategoryBusinesses);
 router.get("/businesses/:businessId/branches", getBusinessBranches);
 router.get("/businesses/:businessId/reviews", getBusinessReviews);
 router.get("/businesses/:businessId", getBusiness);
+router.get("/branches/:branchId/queue", getBranchQueue);
 router.get("/branches/:branchId/services", getBranchServices);
 router.get("/branches/:branchId", getBranch);
 

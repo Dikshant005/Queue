@@ -9,6 +9,7 @@ import {
   listBusinessesByCategory,
   searchBusinessesAndServices,
 } from "../services/discovery_service.js";
+import { getBranchQueueInformation } from "../services/queue_information_service.js";
 import {
   branchIdParamsSchema,
   businessIdParamsSchema,
@@ -103,6 +104,17 @@ export const getBranch = async (req: Request, res: Response) => {
     return res.status(404).json({ status: "BRANCH_NOT_FOUND" });
   }
   return res.status(200).json({ data: branch });
+};
+
+export const getBranchQueue = async (req: Request, res: Response) => {
+  const params = parse(branchIdParamsSchema, req.params, res);
+  if (!params) return;
+
+  const queue = await getBranchQueueInformation(params.branchId);
+  if (!queue) {
+    return res.status(404).json({ status: "BRANCH_NOT_FOUND" });
+  }
+  return res.status(200).json({ data: queue });
 };
 
 export const getBranchServices = async (

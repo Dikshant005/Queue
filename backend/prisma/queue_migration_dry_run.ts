@@ -92,7 +92,10 @@ const instant = (value: Date | string): number =>
 const loadRows = async <T>(
   client: PoolClient,
   query: string,
-): Promise<T[]> => (await client.query<T>(query)).rows;
+): Promise<T[]> => {
+  const result = await client.query(query);
+  return (result as { rows: T[] }).rows;
+};
 
 const inspectDatabase = async (
   client: PoolClient,
