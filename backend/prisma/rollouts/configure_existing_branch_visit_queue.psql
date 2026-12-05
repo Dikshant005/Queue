@@ -1,0 +1,115 @@
+\set ON_ERROR_STOP on
+
+\if :{?target_branch_id}
+\else
+\echo 'target_branch_id is required; pass the reviewed Branch.id with -v target_branch_id=...'
+\quit
+\endif
+
+BEGIN;
+
+SELECT set_config('flowguard.target_branch_id', :'target_branch_id', true);
+
+DO $rollout$
+DECLARE
+  target_branch_id UUID := current_setting('flowguard.target_branch_id')::UUID;
+  target_branch_count BIGINT;
+  active_visit_lane_count INTEGER;
+  task_lane_count INTEGER;
+BEGIN
+  PERFORM 1
+  FROM "branches"
+  WHERE "id" = target_branch_id
+  FOR UPDATE;
+  GET DIAGNOSTICS target_branch_count = ROW_COUNT;
+
+  IF target_branch_count <> 1 THEN
+    RAISE EXCEPTION 'expected exactly one target branch %, found %',
+      target_branch_id, target_branch_count;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM "queue_lanes"
+    WHERE "branch_id" = target_branch_id
+      AND "kind" = 'TASK'
+  ) THEN
+    RAISE EXCEPTION 'target branch % already has a task lane; refusing configuration',
+      target_branch_id;
+  END IF;
+
+  INSERT INTO "queue_branch_configurations" (
+    "id",
+    "branch_id",
+    "operating_model",
+    "timezone",
+    "closing_time",
+    "updated_at"
+  )
+  VALUES (
+    gen_random_uuid(),
+    target_branch_id,
+    'VISIT',
+    NULL,
+    NULL,
+    CURRENT_TIMESTAMP
+  )
+  ON CONFLICT ("branch_id") DO UPDATE
+  SET "operating_model" = 'VISIT',
+      "updated_at" = CURRENT_TIMESTAMP
+  WHERE "queue_branch_configurations"."operating_model" <> 'VISIT';
+
+  INSERT INTO "queue_lanes" (
+    "id",
+    "branch_id",
+    "kind",
+    "branch_service_id",
+    "name",
+    "capacity",
+    "token_prefix",
+    "is_active",
+    "updated_at"
+  )
+  VALUES (
+    gen_random_uuid(),
+    target_branch_id,
+    'VISIT',
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+    true,
+    CURRENT_TIMESTAMP
+  )
+  ON CONFLICT ("branch_id") WHERE ("kind" = 'VISIT') DO UPDATE
+  SET "is_active" = true,
+      "updated_at" = CURRENT_TIMESTAMP
+  WHERE "queue_lanes"."is_active" IS DISTINCT FROM true;
+
+  SELECT COUNT(*)
+  INTO active_visit_lane_count
+  FROM "queue_lanes"
+  WHERE "branch_id" = target_branch_id
+    AND "kind" = 'VISIT'
+    AND "branch_service_id" IS NULL
+    AND "is_active";
+
+  IF active_visit_lane_count <> 1 THEN
+    RAISE EXCEPTION 'expected exactly one active branch-wide VISIT lane for %, found %',
+      target_branch_id, active_visit_lane_count;
+  END IF;
+
+  SELECT COUNT(*)
+  INTO task_lane_count
+  FROM "queue_lanes"
+  WHERE "branch_id" = target_branch_id
+    AND "kind" = 'TASK';
+
+  IF task_lane_count <> 0 THEN
+    RAISE EXCEPTION 'expected no task lanes for %, found %',
+      target_branch_id, task_lane_count;
+  END IF;
+END;
+$rollout$;
+
+COMMIT;

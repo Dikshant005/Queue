@@ -7,6 +7,103 @@ datasource db {
   provider = "postgresql"
 }
 
+enum QueueOperatingModel {
+  VISIT
+  TASK
+}
+
+enum QueueSessionStatus {
+  open
+  stopping_incoming
+  closed
+}
+
+enum QueueTokenOrigin {
+  LEGACY
+  QUEUE_ENTRY
+}
+
+enum QueueLaneKind {
+  VISIT
+  TASK
+}
+
+enum QueueAuditActorType {
+  BUSINESS_OWNER
+  BRANCH_STAFF
+  SYSTEM
+  OTHER_USER
+}
+
+enum QueueEntryType {
+  CUSTOMER_VISIT
+  CUSTOMER_TASK
+  APPOINTMENT_SERVICE
+}
+
+enum QueueEntryStatus {
+  PENDING_APPROVAL
+  WAITING
+  CALLED
+  IN_SERVICE
+  COMPLETED
+  CANCELLED
+  DECLINED
+  NO_SHOW
+}
+
+enum QueueEntryAction {
+  CREATED
+  APPROVED
+  DECLINED
+  TOKEN_ALLOCATED
+  CALLED
+  SKIPPED
+  PRESENCE_CONFIRMED
+  ASSIGNED
+  REASSIGNED
+  SERVICE_STARTED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum QueueSessionEventType {
+  OPENED
+  INCOMING_STOPPED
+  INCOMING_RESUMED
+  CLOSED
+}
+
+enum QueueLaneEventType {
+  PAUSED
+  RESUMED
+}
+
+enum QueueStaffRole {
+  BRANCH_MANAGER
+  QUEUE_OPERATOR
+  SERVICE_STAFF
+}
+
+enum QueuePermission {
+  MANAGE_SESSIONS
+  MANAGE_LANES
+  /// Only ownership or the BRANCH_MANAGER role may authorize this; it is not implied by MANAGE_LANES.
+  MANAGE_CAPACITY
+  REVIEW_REQUESTS
+  APPROVE_REQUESTS
+  DECLINE_REQUESTS
+  CALL_TOKENS
+  SKIP_TOKENS
+  CONFIRM_PRESENCE
+  ASSIGN_STAFF
+  REASSIGN_STAFF
+  EXECUTE_SERVICE
+  CANCEL_ENTRIES
+  CHECK_IN_APPOINTMENTS
+}
+
 model Category {
   id                 String             @id @default(uuid()) @db.Uuid
   name               String             @unique
@@ -17,17 +114,18 @@ model Category {
 }
 
 model Business {
-  id                 String             @id @default(uuid()) @db.Uuid
+  id                 String              @id @default(uuid()) @db.Uuid
   name               String
   description        String?
   logo               String?
-  status             String             @default("active")
-  createdAt          DateTime           @default(now()) @map("created_at")
+  status             String              @default("active")
+  createdAt          DateTime            @default(now()) @map("created_at")
   businessCategories BusinessCategory[]
   branches           Branch[]
   services           Service[]
   businessMembers    BusinessMember[]
   favorites          Favorite[]
+  ownerships         BusinessOwnership[]
 
   @@map("businesses")
 }
@@ -43,20 +141,24 @@ model BusinessCategory {
 }
 
 model Branch {
-  id             String          @id @default(uuid()) @db.Uuid
-  businessId     String          @map("business_id") @db.Uuid
-  name           String
-  address        String
-  city           String?
-  latitude       Decimal         @db.Decimal(10, 7)
-  longitude      Decimal         @db.Decimal(10, 7)
-  phone          String?
-  isActive       Boolean         @default(true) @map("is_active")
-  business       Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  branchServices BranchService[]
-  branchStaff    BranchStaff[]
-  appointments   Appointment[]
-  reviews        Review[]
+  id                 String                    @id @default(uuid()) @db.Uuid
+  businessId         String                    @map("business_id") @db.Uuid
+  name               String
+  address            String
+  city               String?
+  latitude           Decimal                   @db.Decimal(10, 7)
+  longitude          Decimal                   @db.Decimal(10, 7)
+  phone              String?
+  isActive           Boolean                   @default(true) @map("is_active")
+  business           Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchServices     BranchService[]
+  branchStaff        BranchStaff[]
+  appointments       Appointment[]
+  reviews            Review[]
+  queueConfiguration QueueBranchConfiguration?
+  queueLanes         QueueLane[]
+  queueSessions      QueueSession[]
+  queueEntries       QueueEntry[]
 
   @@index([latitude, longitude])
   @@map("branches")
@@ -76,43 +178,54 @@ model Service {
 }
 
 model BranchService {
-  id                  String               @id @default(uuid()) @db.Uuid
-  branchId            String               @map("branch_id") @db.Uuid
-  serviceId           String               @map("service_id") @db.Uuid
-  price               Decimal              @db.Decimal(10, 2)
-  durationMinutes     Int                  @map("duration_minutes")
-  queueEnabled        Boolean              @default(true) @map("queue_enabled")
-  appointmentEnabled  Boolean              @default(true) @map("appointment_enabled")
-  isActive            Boolean              @default(true) @map("is_active")
-  branch              Branch               @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  service             Service              @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-  staffServices       StaffService[]
-  appointmentServices AppointmentService[]
-  queueSessions       QueueSession[]
+  id                    String               @id @default(uuid()) @db.Uuid
+  branchId              String               @map("branch_id") @db.Uuid
+  serviceId             String               @map("service_id") @db.Uuid
+  price                 Decimal              @db.Decimal(10, 2)
+  durationMinutes       Int                  @map("duration_minutes")
+  queueEnabled          Boolean              @default(true) @map("queue_enabled")
+  appointmentEnabled    Boolean              @default(true) @map("appointment_enabled")
+  isActive              Boolean              @default(true) @map("is_active")
+  branch                Branch               @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  service               Service              @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  staffServices         StaffService[]
+  appointmentServices   AppointmentService[]
+  queueSessions         QueueSession[]       @relation("QueueSessionBranchService")
+  queueSessionsByBranch QueueSession[]       @relation("QueueSessionBranchServiceInBranch")
+  queueLanes            QueueLane[]
+  queueEntryServices    QueueEntryService[]
 
   @@unique([branchId, serviceId])
+  @@unique([branchId, id])
   @@map("branch_services")
 }
 
 model User {
-  id              String           @id @default(uuid()) @db.Uuid
-  fullName        String           @map("full_name")
-  email           String?          @unique
-  phone           String           @unique
-  avatarUrl       String?          @map("avatar_url")
-  status          String           @default("active")
-  createdAt       DateTime         @default(now()) @map("created_at")
-  updatedAt       DateTime         @updatedAt @map("updated_at")
-  businessMembers BusinessMember[]
-  favorites       Favorite[]
-  userDevices     UserDevice[]
-  notifications   Notification[]
-  supportTickets  SupportTicket[]
-  supportMessages SupportMessage[]
-  appointments    Appointment[]
-  queueTokens     QueueToken[]
-  reviews         Review[]
-  authSessions    AuthSession[]
+  id                         String                     @id @default(uuid()) @db.Uuid
+  fullName                   String                     @map("full_name")
+  email                      String?                    @unique
+  phone                      String                     @unique
+  avatarUrl                  String?                    @map("avatar_url")
+  status                     String                     @default("active")
+  createdAt                  DateTime                   @default(now()) @map("created_at")
+  updatedAt                  DateTime                   @updatedAt @map("updated_at")
+  businessMembers            BusinessMember[]
+  favorites                  Favorite[]
+  userDevices                UserDevice[]
+  notifications              Notification[]
+  supportTickets             SupportTicket[]
+  supportMessages            SupportMessage[]
+  appointments               Appointment[]
+  queueTokens                QueueToken[]
+  reviews                    Review[]
+  authSessions               AuthSession[]
+  businessOwnerships         BusinessOwnership[]
+  queueEntries               QueueEntry[]
+  queueEntryEvents           QueueEntryEvent[]          @relation("QueueEntryUserActor")
+  queueEntryCancellations    QueueEntry[]               @relation("QueueEntryCancellationUser")
+  queueSessionEventsAsUser   QueueSessionEvent[]        @relation("QueueSessionEventUserActor")
+  queueLaneEventsAsUser      QueueLaneEvent[]           @relation("QueueLaneEventUserActor")
+  queueCapacityChangesAsUser QueueLaneCapacityHistory[] @relation("QueueCapacityHistoryUserActor")
 
   @@map("users")
 }
@@ -131,16 +244,26 @@ model BusinessMember {
 }
 
 model BranchStaff {
-  id             String          @id @default(uuid()) @db.Uuid
-  branchId       String          @map("branch_id") @db.Uuid
-  memberId       String          @map("member_id") @db.Uuid
-  status         String          @default("active")
-  branch         Branch          @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  member         BusinessMember  @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  staffServices  StaffService[]
-  staffSchedules StaffSchedule[]
-  appointments   Appointment[]
-  queueTokens    QueueToken[]
+  id                    String                     @id @default(uuid()) @db.Uuid
+  branchId              String                     @map("branch_id") @db.Uuid
+  memberId              String                     @map("member_id") @db.Uuid
+  status                String                     @default("active")
+  branch                Branch                     @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  member                BusinessMember             @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  staffServices         StaffService[]
+  staffSchedules        StaffSchedule[]
+  appointments          Appointment[]
+  queueTokens           QueueToken[]
+  queueRoles            BranchStaffRole[]
+  permissionOverrides   BranchPermissionOverride[]
+  approvedQueueEntries  QueueEntry[]               @relation("QueueEntryApprover")
+  declinedQueueEntries  QueueEntry[]               @relation("QueueEntryDecliner")
+  assignedQueueEntries  QueueEntry[]               @relation("QueueEntryAssignee")
+  presenceConfirmations QueueEntry[]               @relation("QueueEntryPresenceConfirmer")
+  queueEntryEvents      QueueEntryEvent[]          @relation("QueueEntryEventStaffActor")
+  queueSessionEvents    QueueSessionEvent[]        @relation("QueueSessionEventStaffActor")
+  queueLaneEvents       QueueLaneEvent[]           @relation("QueueLaneEventStaffActor")
+  queueCapacityChanges  QueueLaneCapacityHistory[] @relation("QueueCapacityHistoryStaffActor")
 
   @@unique([branchId, memberId])
   @@map("branch_staff")
@@ -287,14 +410,16 @@ model Appointment {
 }
 
 model AppointmentService {
+  id              String        @id @default(uuid()) @db.Uuid
   appointmentId   String        @map("appointment_id") @db.Uuid
   branchServiceId String        @map("branch_service_id") @db.Uuid
   price           Decimal       @db.Decimal(10, 2)
   durationMinutes Int           @map("duration_minutes")
   appointment     Appointment   @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
   branchService   BranchService @relation(fields: [branchServiceId], references: [id], onDelete: Restrict)
+  queueEntry      QueueEntry?
 
-  @@id([appointmentId, branchServiceId])
+  @@unique([appointmentId, branchServiceId])
   @@map("appointment_services")
 }
 
@@ -310,18 +435,31 @@ model AppointmentEvent {
 }
 
 model QueueSession {
-  id                 String        @id @default(uuid()) @db.Uuid
-  branchServiceId    String        @map("branch_service_id") @db.Uuid
-  sessionDate        DateTime      @map("session_date") @db.Date
-  startsAt           DateTime      @map("starts_at")
-  endsAt             DateTime      @map("ends_at")
-  status             String        @default("open")
-  lastTokenNumber    Int           @default(0) @map("last_token_number")
-  currentTokenNumber Int           @default(0) @map("current_token_number")
-  branchService      BranchService @relation(fields: [branchServiceId], references: [id], onDelete: Cascade)
-  queueTokens        QueueToken[]
+  id                     String              @id @default(uuid()) @db.Uuid
+  branchId               String?             @map("branch_id") @db.Uuid
+  branchServiceId        String?             @map("branch_service_id") @db.Uuid
+  sessionDate            DateTime            @map("session_date") @db.Date
+  startsAt               DateTime            @map("starts_at")
+  endsAt                 DateTime            @map("ends_at")
+  status                 QueueSessionStatus  @default(open)
+  lastTokenNumber        Int                 @default(0) @map("last_token_number")
+  currentTokenNumber     Int                 @default(0) @map("current_token_number")
+  branchCloseAt          DateTime?           @map("branch_close_at")
+  branchCloseProcessedAt DateTime?           @map("branch_close_processed_at")
+  openedAt               DateTime?           @map("opened_at")
+  laneSnapshotsLockedAt  DateTime?           @map("lane_snapshots_locked_at")
+  stoppedIncomingAt      DateTime?           @map("stopped_incoming_at")
+  closedAt               DateTime?           @map("closed_at")
+  branch                 Branch?             @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branchService          BranchService?      @relation("QueueSessionBranchService", fields: [branchServiceId], references: [id], onDelete: Cascade)
+  branchServiceInBranch  BranchService?      @relation("QueueSessionBranchServiceInBranch", fields: [branchId, branchServiceId], references: [branchId, id], onDelete: Cascade)
+  queueTokens            QueueToken[]
+  sessionLanes           QueueSessionLane[]
+  events                 QueueSessionEvent[]
 
   @@unique([branchServiceId, sessionDate])
+  @@unique([id, branchId])
+  @@index([branchId, status])
   @@map("queue_sessions")
 }
 
@@ -338,14 +476,21 @@ model QueueToken {
   joinedAt        DateTime          @default(now()) @map("joined_at")
   calledAt        DateTime?         @map("called_at")
   completedAt     DateTime?         @map("completed_at")
-  queueSession    QueueSession      @relation(fields: [queueSessionId], references: [id], onDelete: Cascade)
-  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  queueSession    QueueSession      @relation(fields: [queueSessionId], references: [id], onDelete: Restrict)
+  user            User              @relation(fields: [userId], references: [id], onDelete: Restrict)
   assignedStaff   BranchStaff?      @relation(fields: [assignedStaffId], references: [id], onDelete: SetNull)
   appointment     Appointment?      @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
   events          QueueTokenEvent[]
   reviews         Review[]
+  origin          QueueTokenOrigin  @default(QUEUE_ENTRY)
+  queueEntryId    String?           @map("queue_entry_id") @db.Uuid
+  sessionLaneId   String?           @map("session_lane_id") @db.Uuid
+  queueEntry      QueueEntry?       @relation(fields: [queueEntryId, sessionLaneId], references: [id, sessionLaneId], onDelete: Restrict)
+  sessionLane     QueueSessionLane? @relation(fields: [queueSessionId, sessionLaneId], references: [sessionId, id], onDelete: Restrict)
 
-  @@unique([queueSessionId, tokenNumber])
+  @@unique([sessionLaneId, tokenNumber], map: "uq_queue_token_lane_number")
+  @@unique([queueEntryId, sessionLaneId])
+  @@index([queueSessionId, tokenNumber])
   @@map("queue_tokens")
 }
 
@@ -355,9 +500,258 @@ model QueueTokenEvent {
   previousStatus String?    @map("previous_status")
   newStatus      String     @map("new_status")
   createdAt      DateTime   @default(now()) @map("created_at")
-  queueToken     QueueToken @relation(fields: [queueTokenId], references: [id], onDelete: Cascade)
+  queueToken     QueueToken @relation(fields: [queueTokenId], references: [id], onDelete: Restrict)
 
   @@map("queue_token_events")
+}
+
+model BusinessOwnership {
+  businessId String   @map("business_id") @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([businessId, userId])
+  @@map("business_ownerships")
+}
+
+model QueueBranchConfiguration {
+  id                             String              @id @default(uuid()) @db.Uuid
+  branchId                       String              @unique @map("branch_id") @db.Uuid
+  operatingModel                 QueueOperatingModel @map("operating_model")
+  timezone                       String?
+  closingTime                    DateTime?           @map("closing_time") @db.Time(0)
+  appointmentEarlyCheckInMinutes Int                 @default(0) @map("appointment_early_check_in_minutes")
+  appointmentLateGraceMinutes    Int                 @default(0) @map("appointment_late_grace_minutes")
+  createdAt                      DateTime            @default(now()) @map("created_at")
+  updatedAt                      DateTime            @updatedAt @map("updated_at")
+  branch                         Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@map("queue_branch_configurations")
+}
+
+model QueueLane {
+  id              String             @id @default(uuid()) @db.Uuid
+  branchId        String             @map("branch_id") @db.Uuid
+  kind            QueueLaneKind
+  branchServiceId String?            @map("branch_service_id") @db.Uuid
+  name            String?
+  capacity        Int?
+  tokenPrefix     String?            @map("token_prefix")
+  isActive        Boolean            @default(true) @map("is_active")
+  createdAt       DateTime           @default(now()) @map("created_at")
+  updatedAt       DateTime           @updatedAt @map("updated_at")
+  branch          Branch             @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  branchService   BranchService?     @relation(fields: [branchId, branchServiceId], references: [branchId, id], onDelete: Cascade)
+  sessionLanes    QueueSessionLane[]
+  entries         QueueEntry[]
+
+  @@unique([id, branchId])
+  @@index([branchId, isActive])
+  @@map("queue_lanes")
+}
+
+model QueueSessionLane {
+  id                  String                     @id @default(uuid()) @db.Uuid
+  sessionId           String                     @map("session_id") @db.Uuid
+  laneId              String                     @map("lane_id") @db.Uuid
+  branchId            String                     @map("branch_id") @db.Uuid
+  capacity            Int
+  reservedCount       Int                        @default(0) @map("reserved_count")
+  lastTokenNumber     Int                        @default(0) @map("last_token_number")
+  lastWaitingSequence Int                        @default(0) @map("last_waiting_sequence")
+  tokenPrefix         String                     @map("token_prefix")
+  isPaused            Boolean                    @default(false) @map("is_paused")
+  createdAt           DateTime                   @default(now()) @map("created_at")
+  updatedAt           DateTime                   @updatedAt @map("updated_at")
+  session             QueueSession               @relation(fields: [sessionId, branchId], references: [id, branchId], onDelete: Cascade)
+  lane                QueueLane                  @relation(fields: [laneId, branchId], references: [id, branchId], onDelete: Cascade)
+  entries             QueueEntry[]
+  tokens              QueueToken[]
+  events              QueueLaneEvent[]
+  capacityHistory     QueueLaneCapacityHistory[]
+
+  @@unique([id, branchId, laneId])
+  @@unique([sessionId, laneId])
+  @@unique([sessionId, id])
+  @@index([sessionId])
+  @@map("queue_session_lanes")
+}
+
+model QueueEntry {
+  id                             String              @id @default(uuid()) @db.Uuid
+  branchId                       String              @map("branch_id") @db.Uuid
+  queueLaneId                    String              @map("queue_lane_id") @db.Uuid
+  sessionLaneId                  String              @map("session_lane_id") @db.Uuid
+  customerId                     String              @map("customer_id") @db.Uuid
+  entryType                      QueueEntryType      @map("entry_type")
+  status                         QueueEntryStatus    @default(PENDING_APPROVAL)
+  idempotencyKey                 String?             @map("idempotency_key")
+  requestFingerprint             String?             @map("request_fingerprint")
+  approvedAt                     DateTime?           @map("approved_at")
+  approvedByStaffId              String?             @map("approved_by_staff_id") @db.Uuid
+  declinedAt                     DateTime?           @map("declined_at")
+  declinedByStaffId              String?             @map("declined_by_staff_id") @db.Uuid
+  declineReason                  String?             @map("decline_reason")
+  declineNote                    String?             @map("decline_note")
+  capacityReserved               Boolean             @default(false) @map("capacity_reserved")
+  capacityReleasedAt             DateTime?           @map("capacity_released_at")
+  waitingSequence                Int?                @map("waiting_sequence")
+  skipCount                      Int                 @default(0) @map("skip_count")
+  calledAt                       DateTime?           @map("called_at")
+  presenceConfirmationDeadlineAt DateTime?           @map("presence_confirmation_deadline_at")
+  presenceConfirmedAt            DateTime?           @map("presence_confirmed_at")
+  presenceConfirmedByStaffId     String?             @map("presence_confirmed_by_staff_id") @db.Uuid
+  assignedStaffId                String?             @map("assigned_staff_id") @db.Uuid
+  assignedAt                     DateTime?           @map("assigned_at")
+  serviceStartedAt               DateTime?           @map("service_started_at")
+  completedAt                    DateTime?           @map("completed_at")
+  cancelledAt                    DateTime?           @map("cancelled_at")
+  cancelledByUserId              String?             @map("cancelled_by_user_id") @db.Uuid
+  cancellationReason             String?             @map("cancellation_reason")
+  noShowAt                       DateTime?           @map("no_show_at")
+  appointmentServiceId           String?             @unique(map: "uq_appointment_service_queue_entry") @map("appointment_service_id") @db.Uuid
+  createdAt                      DateTime            @default(now()) @map("created_at")
+  updatedAt                      DateTime            @updatedAt @map("updated_at")
+  branch                         Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  lane                           QueueLane           @relation(fields: [queueLaneId, branchId], references: [id, branchId], onDelete: Restrict)
+  sessionLane                    QueueSessionLane    @relation(fields: [sessionLaneId, branchId, queueLaneId], references: [id, branchId, laneId], onDelete: Restrict)
+  customer                       User                @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  cancelledByUser                User?               @relation("QueueEntryCancellationUser", fields: [cancelledByUserId], references: [id], onDelete: SetNull)
+  approver                       BranchStaff?        @relation("QueueEntryApprover", fields: [approvedByStaffId], references: [id], onDelete: SetNull)
+  decliner                       BranchStaff?        @relation("QueueEntryDecliner", fields: [declinedByStaffId], references: [id], onDelete: SetNull)
+  assignee                       BranchStaff?        @relation("QueueEntryAssignee", fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  presenceConfirmer              BranchStaff?        @relation("QueueEntryPresenceConfirmer", fields: [presenceConfirmedByStaffId], references: [id], onDelete: SetNull)
+  appointmentService             AppointmentService? @relation(fields: [appointmentServiceId], references: [id], onDelete: Restrict)
+  services                       QueueEntryService[]
+  token                          QueueToken?
+  events                         QueueEntryEvent[]
+
+  @@unique([id, branchId])
+  @@unique([id, sessionLaneId])
+  @@index([branchId, status, createdAt])
+  @@index([sessionLaneId, status, waitingSequence])
+  @@index([status, presenceConfirmationDeadlineAt])
+  @@map("queue_entries")
+}
+
+model QueueEntryService {
+  id                      String        @id @default(uuid()) @db.Uuid
+  queueEntryId            String        @map("queue_entry_id") @db.Uuid
+  branchId                String        @map("branch_id") @db.Uuid
+  branchServiceId         String        @map("branch_service_id") @db.Uuid
+  serviceNameSnapshot     String        @map("service_name_snapshot")
+  servicePriceSnapshot    Decimal       @map("service_price_snapshot") @db.Decimal(10, 2)
+  durationMinutesSnapshot Int           @map("duration_minutes_snapshot")
+  serviceOrder            Int           @map("service_order")
+  createdAt               DateTime      @default(now()) @map("created_at")
+  queueEntry              QueueEntry    @relation(fields: [queueEntryId, branchId], references: [id, branchId], onDelete: Cascade)
+  branchService           BranchService @relation(fields: [branchId, branchServiceId], references: [branchId, id], onDelete: Restrict)
+
+  @@unique([queueEntryId, serviceOrder])
+  @@unique([queueEntryId, branchServiceId])
+  @@map("queue_entry_services")
+}
+
+model QueueEntryEvent {
+  id             String              @id @default(uuid()) @db.Uuid
+  queueEntryId   String              @map("queue_entry_id") @db.Uuid
+  previousStatus QueueEntryStatus?   @map("previous_status")
+  newStatus      QueueEntryStatus?   @map("new_status")
+  action         QueueEntryAction
+  actorType      QueueAuditActorType @map("actor_type")
+  actorUserId    String?             @map("actor_user_id") @db.Uuid
+  actorStaffId   String?             @map("actor_staff_id") @db.Uuid
+  reason         String?
+  metadata       Json?               @db.JsonB
+  createdAt      DateTime            @default(now()) @map("created_at")
+  queueEntry     QueueEntry          @relation(fields: [queueEntryId], references: [id], onDelete: Restrict)
+  actorStaff     BranchStaff?        @relation("QueueEntryEventStaffActor", fields: [actorStaffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorUser      User?               @relation("QueueEntryUserActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([queueEntryId, createdAt])
+  @@map("queue_entry_events")
+}
+
+model QueueSessionEvent {
+  id             String                @id @default(uuid()) @db.Uuid
+  queueSessionId String                @map("queue_session_id") @db.Uuid
+  eventType      QueueSessionEventType @map("event_type")
+  actorType      QueueAuditActorType   @map("actor_type")
+  actorUserId    String?               @map("actor_user_id") @db.Uuid
+  actorStaffId   String?               @map("actor_staff_id") @db.Uuid
+  reason         String?
+  createdAt      DateTime              @default(now()) @map("created_at")
+  queueSession   QueueSession          @relation(fields: [queueSessionId], references: [id], onDelete: Restrict)
+  actorUser      User?                 @relation("QueueSessionEventUserActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorStaff     BranchStaff?          @relation("QueueSessionEventStaffActor", fields: [actorStaffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([queueSessionId, createdAt])
+  @@map("queue_session_events")
+}
+
+model QueueLaneEvent {
+  id            String              @id @default(uuid()) @db.Uuid
+  sessionLaneId String              @map("session_lane_id") @db.Uuid
+  eventType     QueueLaneEventType  @map("event_type")
+  actorType     QueueAuditActorType @map("actor_type")
+  actorUserId   String?             @map("actor_user_id") @db.Uuid
+  actorStaffId  String?             @map("actor_staff_id") @db.Uuid
+  reason        String?
+  createdAt     DateTime            @default(now()) @map("created_at")
+  sessionLane   QueueSessionLane    @relation(fields: [sessionLaneId], references: [id], onDelete: Restrict)
+  actorUser     User?               @relation("QueueLaneEventUserActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorStaff    BranchStaff?        @relation("QueueLaneEventStaffActor", fields: [actorStaffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([sessionLaneId, createdAt])
+  @@map("queue_lane_events")
+}
+
+model QueueLaneCapacityHistory {
+  id               String              @id @default(uuid()) @db.Uuid
+  sessionLaneId    String              @map("session_lane_id") @db.Uuid
+  previousCapacity Int                 @map("previous_capacity")
+  newCapacity      Int                 @map("new_capacity")
+  actorType        QueueAuditActorType @map("actor_type")
+  actorUserId      String?             @map("actor_user_id") @db.Uuid
+  actorStaffId     String?             @map("actor_staff_id") @db.Uuid
+  reason           String
+  changedAt        DateTime            @default(now()) @map("changed_at")
+  sessionLane      QueueSessionLane    @relation(fields: [sessionLaneId], references: [id], onDelete: Restrict)
+  actorUser        User?               @relation("QueueCapacityHistoryUserActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorStaff       BranchStaff?        @relation("QueueCapacityHistoryStaffActor", fields: [actorStaffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([sessionLaneId, changedAt])
+  @@map("queue_lane_capacity_history")
+}
+
+model BranchStaffRole {
+  id               String         @id @default(uuid()) @db.Uuid
+  branchStaffId    String         @map("branch_staff_id") @db.Uuid
+  role             QueueStaffRole
+  grantedByStaffId String?        @map("granted_by_staff_id") @db.Uuid
+  grantedAt        DateTime       @default(now()) @map("granted_at")
+  revokedAt        DateTime?      @map("revoked_at")
+  branchStaff      BranchStaff    @relation(fields: [branchStaffId], references: [id], onDelete: Cascade)
+
+  @@unique([branchStaffId, role])
+  @@map("branch_staff_roles")
+}
+
+model BranchPermissionOverride {
+  id                  String          @id @default(uuid()) @db.Uuid
+  branchStaffId       String          @map("branch_staff_id") @db.Uuid
+  /// MANAGE_CAPACITY is derived from ownership or BRANCH_MANAGER and is barred from per-staff overrides.
+  permission          QueuePermission
+  granted             Boolean
+  configuredByStaffId String?         @map("configured_by_staff_id") @db.Uuid
+  configuredAt        DateTime        @default(now()) @map("configured_at")
+  revokedAt           DateTime?       @map("revoked_at")
+  branchStaff         BranchStaff     @relation(fields: [branchStaffId], references: [id], onDelete: Cascade)
+
+  @@unique([branchStaffId, permission])
+  @@map("branch_permission_overrides")
 }
 
 model Review {
