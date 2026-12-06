@@ -157,10 +157,11 @@ model Branch {
   branchStaff        BranchStaff[]
   appointments       Appointment[]
   reviews            Review[]
-  queueConfiguration QueueBranchConfiguration?
-  queueLanes         QueueLane[]
-  queueSessions      QueueSession[]
-  queueEntries       QueueEntry[]
+  queueConfiguration       QueueBranchConfiguration?
+  queueLanes               QueueLane[]
+  queueSessions            QueueSession[]
+  queueEntries             QueueEntry[]
+  queueConfigurationEvents QueueConfigurationEvent[]
 
   @@index([latitude, longitude])
   @@map("branches")
@@ -226,8 +227,9 @@ model User {
   queueEntryEvents           QueueEntryEvent[]          @relation("QueueEntryUserActor")
   queueEntryCancellations    QueueEntry[]               @relation("QueueEntryCancellationUser")
   queueSessionEventsAsUser   QueueSessionEvent[]        @relation("QueueSessionEventUserActor")
-  queueLaneEventsAsUser      QueueLaneEvent[]           @relation("QueueLaneEventUserActor")
-  queueCapacityChangesAsUser QueueLaneCapacityHistory[] @relation("QueueCapacityHistoryUserActor")
+  queueLaneEventsAsUser        QueueLaneEvent[]           @relation("QueueLaneEventUserActor")
+  queueCapacityChangesAsUser   QueueLaneCapacityHistory[] @relation("QueueCapacityHistoryUserActor")
+  queueConfigEventsAsUser      QueueConfigurationEvent[]  @relation("QueueConfigEventUserActor")
 
   @@map("users")
 }
@@ -266,6 +268,7 @@ model BranchStaff {
   queueSessionEvents    QueueSessionEvent[]        @relation("QueueSessionEventStaffActor")
   queueLaneEvents       QueueLaneEvent[]           @relation("QueueLaneEventStaffActor")
   queueCapacityChanges  QueueLaneCapacityHistory[] @relation("QueueCapacityHistoryStaffActor")
+  queueConfigEvents     QueueConfigurationEvent[]  @relation("QueueConfigEventStaffActor")
 
   @@unique([branchId, memberId])
   @@map("branch_staff")
@@ -728,6 +731,25 @@ model QueueLaneCapacityHistory {
 
   @@index([sessionLaneId, changedAt])
   @@map("queue_lane_capacity_history")
+}
+
+model QueueConfigurationEvent {
+  id             String              @id @default(uuid()) @db.Uuid
+  branchId       String              @map("branch_id") @db.Uuid
+  action         String
+  actorType      QueueAuditActorType @map("actor_type")
+  actorUserId    String?             @map("actor_user_id") @db.Uuid
+  actorStaffId   String?             @map("actor_staff_id") @db.Uuid
+  reason         String?
+  previousConfig Json?               @map("previous_config") @db.JsonB
+  newConfig      Json?               @map("new_config") @db.JsonB
+  createdAt      DateTime            @default(now()) @map("created_at")
+  branch         Branch              @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  actorUser      User?               @relation("QueueConfigEventUserActor", fields: [actorUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  actorStaff     BranchStaff?        @relation("QueueConfigEventStaffActor", fields: [actorStaffId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([branchId, createdAt])
+  @@map("queue_configuration_events")
 }
 
 model BranchStaffRole {

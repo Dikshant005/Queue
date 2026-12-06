@@ -22,6 +22,22 @@ import {
 import { cancelStaffQueueEntry } from "../services/queue_cancellation_service.js";
 import { checkInAppointmentService } from "../services/queue_appointment_checkin_service.js";
 import {
+  closeBranchQueueSession,
+  openBranchQueueSession,
+  resumeIncomingQueueRequests,
+  stopIncomingQueueRequests,
+} from "../services/queue_session_management_service.js";
+import {
+  pauseQueueLane,
+  resumeQueueLane,
+} from "../services/queue_lane_management_service.js";
+import {
+  getBranchQueueConfiguration,
+  updateBranchQueueConfiguration,
+  updateBranchServiceQueueStatus,
+  updateQueueLaneCapacity,
+} from "../services/queue_configuration_service.js";
+import {
   branchIdParamsSchema,
   paginationQuerySchema,
 } from "../validators/discovery_validator.js";
@@ -30,11 +46,16 @@ import {
   cancelQueueEntryBodySchema,
   checkInAppointmentServiceBodySchema,
   declineQueueEntryBodySchema,
+  optionalReasonBodySchema,
   queueAppointmentCheckInParamsSchema,
+  queueStaffBranchServiceParamsSchema,
   queueStaffEntryParamsSchema,
   queueStaffLaneParamsSchema,
   reassignQueueEntryBodySchema,
   skipQueueEntryBodySchema,
+  updateBranchQueueConfigurationBodySchema,
+  updateBranchServiceQueueStatusBodySchema,
+  updateQueueLaneCapacityBodySchema,
 } from "../validators/queue_staff_validator.js";
 
 const parse = <T>(schema: ZodType<T>, input: unknown, res: Response): T | null => {
@@ -147,6 +168,18 @@ const reviewStatusCodes = {
   CHECK_IN_TOO_EARLY: 409,
   CHECK_IN_WINDOW_EXPIRED: 409,
   ALREADY_CHECKED_IN: 409,
+  ACTIVE_SESSION_ALREADY_EXISTS: 409,
+  ACTIVE_SESSION_EXISTS: 409,
+  ACTIVE_ENTRIES_EXIST: 409,
+  QUEUE_CONFIGURATION_INCOMPLETE: 409,
+  SESSION_HAS_UNRESOLVED_ENTRIES: 409,
+  LANE_ALREADY_PAUSED: 409,
+  LANE_NOT_PAUSED: 409,
+  BRANCH_SERVICE_NOT_FOUND: 404,
+  INVALID_TIMEZONE: 400,
+  INVALID_CONFIGURATION: 400,
+  TASK_LANES_INCOMPLETE: 409,
+  CAPACITY_BELOW_RESERVED_COUNT: 409,
 } as const;
 
 type QueueActionPermission =
@@ -160,13 +193,16 @@ type QueueActionPermission =
   | typeof QueuePermission.REASSIGN_STAFF
   | typeof QueuePermission.EXECUTE_SERVICE
   | typeof QueuePermission.CANCEL_ENTRIES
-  | typeof QueuePermission.CHECK_IN_APPOINTMENTS;
+  | typeof QueuePermission.CHECK_IN_APPOINTMENTS
+  | typeof QueuePermission.MANAGE_SESSIONS
+  | typeof QueuePermission.MANAGE_LANES
+  | typeof QueuePermission.MANAGE_CAPACITY;
 
 const authorizeAction = async <T extends { branchId: string }>(
   req: Request,
   res: Response,
   schema: ZodType<T>,
-  permission: QueueActionPermission,
+  requiredPermission: QueueActionPermission | readonly QueueActionPermission[],
 ) => {
   if (!req.userId) {
     res.status(401).json({ status: "UNAUTHORIZED" });
@@ -188,7 +224,10 @@ const authorizeAction = async <T extends { branchId: string }>(
     res.status(403).json({ status: "STAFF_MEMBERSHIP_REQUIRED" });
     return null;
   }
-  if (!authorization.permissions.has(permission)) {
+  const required = Array.isArray(requiredPermission)
+    ? requiredPermission
+    : [requiredPermission];
+  if (!required.some((perm) => authorization.permissions.has(perm))) {
     res.status(403).json({ status: "INSUFFICIENT_PERMISSION" });
     return null;
   }
@@ -548,6 +587,216 @@ export const checkInAppointmentServiceRequest = async (
     return res
       .status(409)
       .json({ status: "ALREADY_CHECKED_IN", data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+const handleSessionAction = async (
+  req: Request,
+  res: Response,
+  handler: (
+    branchId: string,
+    actor: NonNullable<Awaited<ReturnType<typeof authorizeAction>>>["actor"],
+    reason: string | null,
+  ) => Promise<
+    | { status: "OK"; data: unknown }
+    | { status: keyof typeof reviewStatusCodes }
+  >,
+) => {
+  const authorized = await authorizeAction(
+    req,
+    res,
+    branchIdParamsSchema,
+    QueuePermission.MANAGE_SESSIONS,
+  );
+  if (!authorized) return;
+
+  const body = parse(optionalReasonBodySchema, req.body ?? {}, res);
+  if (!body) return;
+
+  const result = await handler(
+    authorized.branchId,
+    authorized.actor,
+    body.reason ?? null,
+  );
+  if (result.status === "OK") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const openBranchQueueSessionRequest = (req: Request, res: Response) =>
+  handleSessionAction(req, res, openBranchQueueSession);
+
+export const stopIncomingQueueRequestsRequest = (
+  req: Request,
+  res: Response,
+) => handleSessionAction(req, res, stopIncomingQueueRequests);
+
+export const resumeIncomingQueueRequestsRequest = (
+  req: Request,
+  res: Response,
+) => handleSessionAction(req, res, resumeIncomingQueueRequests);
+
+export const closeBranchQueueSessionRequest = (req: Request, res: Response) =>
+  handleSessionAction(req, res, closeBranchQueueSession);
+
+const handleLaneAction = async (
+  req: Request,
+  res: Response,
+  handler: (
+    branchId: string,
+    laneId: string,
+    actor: NonNullable<Awaited<ReturnType<typeof authorizeAction>>>["actor"],
+    reason: string | null,
+  ) => Promise<
+    | { status: "OK"; data: unknown }
+    | { status: keyof typeof reviewStatusCodes }
+  >,
+) => {
+  const authorized = await authorizeAction(
+    req,
+    res,
+    queueStaffLaneParamsSchema,
+    QueuePermission.MANAGE_LANES,
+  );
+  if (!authorized) return;
+
+  const body = parse(optionalReasonBodySchema, req.body ?? {}, res);
+  if (!body) return;
+
+  const result = await handler(
+    authorized.branchId,
+    authorized.laneId,
+    authorized.actor,
+    body.reason ?? null,
+  );
+  if (result.status === "OK") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const pauseQueueLaneRequest = (req: Request, res: Response) =>
+  handleLaneAction(req, res, pauseQueueLane);
+
+export const resumeQueueLaneRequest = (req: Request, res: Response) =>
+  handleLaneAction(req, res, resumeQueueLane);
+
+export const getBranchQueueConfigurationRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeAction(req, res, branchIdParamsSchema, [
+    QueuePermission.MANAGE_CAPACITY,
+    QueuePermission.MANAGE_LANES,
+    QueuePermission.MANAGE_SESSIONS,
+  ]);
+  if (!authorized) return;
+
+  const result = await getBranchQueueConfiguration(authorized.branchId);
+  if (result.status === "OK") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const updateBranchQueueConfigurationRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeAction(
+    req,
+    res,
+    branchIdParamsSchema,
+    QueuePermission.MANAGE_CAPACITY,
+  );
+  if (!authorized) return;
+
+  const body = parse(
+    updateBranchQueueConfigurationBodySchema,
+    req.body ?? {},
+    res,
+  );
+  if (!body) return;
+
+  const result = await updateBranchQueueConfiguration(
+    authorized.branchId,
+    authorized.actor,
+    body,
+  );
+  if (result.status === "OK") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const updateQueueLaneCapacityRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeAction(
+    req,
+    res,
+    queueStaffLaneParamsSchema,
+    QueuePermission.MANAGE_CAPACITY,
+  );
+  if (!authorized) return;
+
+  const body = parse(updateQueueLaneCapacityBodySchema, req.body ?? {}, res);
+  if (!body) return;
+
+  const result = await updateQueueLaneCapacity(
+    authorized.branchId,
+    authorized.laneId,
+    authorized.actor,
+    body,
+  );
+  if (result.status === "OK") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const updateBranchServiceQueueStatusRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeAction(
+    req,
+    res,
+    queueStaffBranchServiceParamsSchema,
+    QueuePermission.MANAGE_CAPACITY,
+  );
+  if (!authorized) return;
+
+  const body = parse(
+    updateBranchServiceQueueStatusBodySchema,
+    req.body ?? {},
+    res,
+  );
+  if (!body) return;
+
+  const result = await updateBranchServiceQueueStatus(
+    authorized.branchId,
+    authorized.branchServiceId,
+    authorized.actor,
+    body,
+  );
+  if (result.status === "OK") {
+    return res.status(200).json({ data: result.data });
   }
   return res
     .status(reviewStatusCodes[result.status])

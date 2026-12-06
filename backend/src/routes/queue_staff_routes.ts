@@ -5,14 +5,24 @@ import {
   callNextQueueEntryRequest,
   cancelStaffQueueEntryRequest,
   checkInAppointmentServiceRequest,
+  closeBranchQueueSessionRequest,
   completeQueueEntryServiceRequest,
   confirmQueueEntryPresenceRequest,
   declineQueueEntryRequest,
+  getBranchQueueConfigurationRequest,
   getPendingQueueEntries,
   issueQueueEntryTokenRequest,
+  openBranchQueueSessionRequest,
+  pauseQueueLaneRequest,
   reassignQueueEntryStaffRequest,
+  resumeIncomingQueueRequestsRequest,
+  resumeQueueLaneRequest,
   skipQueueEntryRequest,
   startQueueEntryServiceRequest,
+  stopIncomingQueueRequestsRequest,
+  updateBranchQueueConfigurationRequest,
+  updateBranchServiceQueueStatusRequest,
+  updateQueueLaneCapacityRequest,
 } from "../controllers/queue_staff_controller.js";
 import { authMiddleware } from "../middleware/auth_middleware.js";
 
@@ -82,6 +92,56 @@ router.post(
   "/staff/branches/:branchId/appointments/:appointmentId/services/:appointmentServiceId/check-in",
   authMiddleware,
   checkInAppointmentServiceRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/sessions/open",
+  authMiddleware,
+  openBranchQueueSessionRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/sessions/stop-incoming",
+  authMiddleware,
+  stopIncomingQueueRequestsRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/sessions/resume-incoming",
+  authMiddleware,
+  resumeIncomingQueueRequestsRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/sessions/close",
+  authMiddleware,
+  closeBranchQueueSessionRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/lanes/:laneId/pause",
+  authMiddleware,
+  pauseQueueLaneRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/lanes/:laneId/resume",
+  authMiddleware,
+  resumeQueueLaneRequest,
+);
+router.get(
+  "/staff/branches/:branchId/queue/configuration",
+  authMiddleware,
+  getBranchQueueConfigurationRequest,
+);
+router.put(
+  "/staff/branches/:branchId/queue/configuration",
+  authMiddleware,
+  updateBranchQueueConfigurationRequest,
+);
+router.patch(
+  "/staff/branches/:branchId/queue/lanes/:laneId/capacity",
+  authMiddleware,
+  updateQueueLaneCapacityRequest,
+);
+router.patch(
+  "/staff/branches/:branchId/queue/services/:branchServiceId",
+  authMiddleware,
+  updateBranchServiceQueueStatusRequest,
 );
 
 export { router as queueStaffRoutes };

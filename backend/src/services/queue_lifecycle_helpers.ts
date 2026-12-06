@@ -511,3 +511,29 @@ export const reserveSessionLaneCapacitySlot = async (
     queuePositionSequence: row.last_queue_position_sequence,
   };
 };
+
+/** Acquires PostgreSQL transaction advisory lock matching trigger branch lock order. */
+export const acquireBranchQueueLock = async (
+  transaction: Prisma.TransactionClient,
+  branchId: string,
+): Promise<void> => {
+  await transaction.$executeRaw`
+    SELECT pg_advisory_xact_lock(hashtextextended(${branchId}::text, 0))
+  `;
+};
+
+/** Validates and canonicalizes an IANA timezone name via PostgreSQL pg_timezone_names. */
+export const resolveValidBranchTimezone = async (
+  transaction: Prisma.TransactionClient,
+  rawTimezone: string | null | undefined,
+): Promise<string | null> => {
+  const trimmed = rawTimezone?.trim();
+  if (!trimmed) return null;
+  const rows = await transaction.$queryRaw<Array<{ name: string }>>`
+    SELECT "name"
+    FROM pg_timezone_names
+    WHERE lower("name") = lower(${trimmed})
+    LIMIT 1
+  `;
+  return rows[0]?.name ?? null;
+};
