@@ -14,13 +14,23 @@ import {
   skipCalledQueueEntry,
 } from "../services/queue_token_lifecycle_service.js";
 import {
+  assignQueueEntryStaff,
+  completeQueueEntryService,
+  reassignQueueEntryStaff,
+  startQueueEntryService,
+} from "../services/queue_service_execution_service.js";
+import { cancelStaffQueueEntry } from "../services/queue_cancellation_service.js";
+import {
   branchIdParamsSchema,
   paginationQuerySchema,
 } from "../validators/discovery_validator.js";
 import {
+  assignQueueEntryBodySchema,
+  cancelQueueEntryBodySchema,
   declineQueueEntryBodySchema,
   queueStaffEntryParamsSchema,
   queueStaffLaneParamsSchema,
+  reassignQueueEntryBodySchema,
   skipQueueEntryBodySchema,
 } from "../validators/queue_staff_validator.js";
 
@@ -115,7 +125,16 @@ const reviewStatusCodes = {
   ENTRY_NOT_CALLED: 409,
   RESPONSE_DEADLINE_EXPIRED: 409,
   INVALID_STATE_TRANSITION: 409,
+  CANCELLATION_REASON_REQUIRED: 400,
   QUEUE_RELATIONSHIP_INVALID: 409,
+  STAFF_NOT_FOUND: 404,
+  STAFF_INACTIVE: 409,
+  STAFF_SERVICE_INELIGIBLE: 409,
+  STAFF_ALREADY_ASSIGNED: 409,
+  STAFF_NOT_ASSIGNED: 409,
+  SAME_STAFF_REASSIGNMENT: 409,
+  FORBIDDEN: 403,
+  INSUFFICIENT_PERMISSION: 403,
 } as const;
 
 type QueueActionPermission =
@@ -124,7 +143,11 @@ type QueueActionPermission =
   | typeof QueuePermission.ISSUE_TOKENS
   | typeof QueuePermission.CALL_TOKENS
   | typeof QueuePermission.SKIP_TOKENS
-  | typeof QueuePermission.CONFIRM_PRESENCE;
+  | typeof QueuePermission.CONFIRM_PRESENCE
+  | typeof QueuePermission.ASSIGN_STAFF
+  | typeof QueuePermission.REASSIGN_STAFF
+  | typeof QueuePermission.EXECUTE_SERVICE
+  | typeof QueuePermission.CANCEL_ENTRIES;
 
 const authorizeAction = async <T extends { branchId: string }>(
   req: Request,
@@ -162,6 +185,8 @@ const authorizeAction = async <T extends { branchId: string }>(
     actor: {
       userId: req.userId,
       branchStaffId: authorization.branchStaffId,
+      isOwner: authorization.isOwner,
+      roles: authorization.roles,
     },
   };
 };
@@ -338,6 +363,139 @@ export const confirmQueueEntryPresenceRequest = async (
     result.status === "CONFIRMED" ||
     result.status === "ALREADY_CONFIRMED"
   ) {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const assignQueueEntryStaffRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeEntryAction(
+    req,
+    res,
+    QueuePermission.ASSIGN_STAFF,
+  );
+  if (!authorized) return;
+
+  const body = parse(assignQueueEntryBodySchema, req.body ?? {}, res);
+  if (!body) return;
+
+  const result = await assignQueueEntryStaff(
+    authorized.branchId,
+    authorized.entryId,
+    body.staffId,
+    authorized.actor,
+  );
+  if (result.status === "ASSIGNED") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const reassignQueueEntryStaffRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeEntryAction(
+    req,
+    res,
+    QueuePermission.REASSIGN_STAFF,
+  );
+  if (!authorized) return;
+
+  const body = parse(reassignQueueEntryBodySchema, req.body ?? {}, res);
+  if (!body) return;
+
+  const result = await reassignQueueEntryStaff(
+    authorized.branchId,
+    authorized.entryId,
+    body.staffId,
+    authorized.actor,
+    body.reason ?? null,
+  );
+  if (result.status === "REASSIGNED") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const startQueueEntryServiceRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeEntryAction(
+    req,
+    res,
+    QueuePermission.EXECUTE_SERVICE,
+  );
+  if (!authorized) return;
+
+  const result = await startQueueEntryService(
+    authorized.branchId,
+    authorized.entryId,
+    authorized.actor,
+  );
+  if (result.status === "STARTED") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const completeQueueEntryServiceRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeEntryAction(
+    req,
+    res,
+    QueuePermission.EXECUTE_SERVICE,
+  );
+  if (!authorized) return;
+
+  const result = await completeQueueEntryService(
+    authorized.branchId,
+    authorized.entryId,
+    authorized.actor,
+  );
+  if (result.status === "COMPLETED") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const cancelStaffQueueEntryRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeEntryAction(
+    req,
+    res,
+    QueuePermission.CANCEL_ENTRIES,
+  );
+  if (!authorized) return;
+
+  const body = parse(cancelQueueEntryBodySchema, req.body ?? {}, res);
+  if (!body) return;
+
+  const result = await cancelStaffQueueEntry(
+    authorized.branchId,
+    authorized.entryId,
+    authorized.actor,
+    body.reason ?? null,
+  );
+  if (result.status === "CANCELLED") {
     return res.status(200).json({ data: result.data });
   }
   return res

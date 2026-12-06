@@ -1,7 +1,10 @@
 import type { Request, Response } from "express";
 import type { ZodType } from "zod";
 import { submitCustomerQueueEntry } from "../services/queue_entry_service.js";
+import { cancelCustomerQueueEntry } from "../services/queue_cancellation_service.js";
 import {
+  cancelCustomerQueueEntryParamsSchema,
+  cancelQueueEntryBodySchema,
   queueEntryParamsSchema,
   submitQueueEntryBodySchema,
 } from "../validators/queue_entry_validator.js";
@@ -73,5 +76,56 @@ export const submitQueueEntry = async (req: Request, res: Response) => {
 
   return res
     .status(statusCodes[result.status])
+    .json({ status: result.status });
+};
+
+const cancelStatusCodes = {
+  ENTRY_NOT_FOUND: 404,
+  FORBIDDEN: 403,
+  INVALID_STATE_TRANSITION: 409,
+  CAPACITY_NOT_RESERVED: 409,
+  NO_ISSUED_TOKEN: 409,
+  QUEUE_SESSION_UNAVAILABLE: 409,
+  SESSION_CLOSED: 409,
+  LANE_NOT_FOUND: 404,
+  LANE_UNAVAILABLE: 409,
+  LANE_PAUSED: 409,
+  NO_WAITING_TOKEN: 409,
+  CAPACITY_LIMIT_REACHED: 409,
+  ENTRY_NOT_CALLED: 409,
+  RESPONSE_DEADLINE_EXPIRED: 409,
+  CANCELLATION_REASON_REQUIRED: 400,
+  QUEUE_RELATIONSHIP_INVALID: 409,
+  STAFF_NOT_FOUND: 404,
+  STAFF_INACTIVE: 409,
+  STAFF_SERVICE_INELIGIBLE: 409,
+  STAFF_ALREADY_ASSIGNED: 409,
+  STAFF_NOT_ASSIGNED: 409,
+  SAME_STAFF_REASSIGNMENT: 409,
+  INSUFFICIENT_PERMISSION: 403,
+} as const;
+
+export const cancelQueueEntry = async (req: Request, res: Response) => {
+  if (!req.userId) {
+    return res.status(401).json({ status: "UNAUTHORIZED" });
+  }
+
+  const params = parse(cancelCustomerQueueEntryParamsSchema, req.params, res);
+  if (!params) return;
+
+  const body = parse(cancelQueueEntryBodySchema, req.body ?? {}, res);
+  if (!body) return;
+
+  const result = await cancelCustomerQueueEntry(
+    req.userId,
+    params.entryId,
+    body.reason ?? null,
+  );
+  if (result.status === "CANCELLED" || result.status === "ALREADY_CANCELLED") {
+    return res.status(200).json({ data: result.data });
+  }
+
+  return res
+    .status(cancelStatusCodes[result.status])
     .json({ status: result.status });
 };

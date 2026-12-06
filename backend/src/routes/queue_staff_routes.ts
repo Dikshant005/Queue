@@ -1,12 +1,17 @@
 import { Router } from "express";
 import {
   approveQueueEntryRequest,
+  assignQueueEntryStaffRequest,
   callNextQueueEntryRequest,
+  cancelStaffQueueEntryRequest,
+  completeQueueEntryServiceRequest,
   confirmQueueEntryPresenceRequest,
   declineQueueEntryRequest,
   getPendingQueueEntries,
   issueQueueEntryTokenRequest,
+  reassignQueueEntryStaffRequest,
   skipQueueEntryRequest,
+  startQueueEntryServiceRequest,
 } from "../controllers/queue_staff_controller.js";
 import { authMiddleware } from "../middleware/auth_middleware.js";
 
@@ -46,6 +51,31 @@ router.post(
   "/staff/branches/:branchId/queue/entries/:entryId/confirm-presence",
   authMiddleware,
   confirmQueueEntryPresenceRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/entries/:entryId/assign",
+  authMiddleware,
+  assignQueueEntryStaffRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/entries/:entryId/reassign",
+  authMiddleware,
+  reassignQueueEntryStaffRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/entries/:entryId/start-service",
+  authMiddleware,
+  startQueueEntryServiceRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/entries/:entryId/complete",
+  authMiddleware,
+  completeQueueEntryServiceRequest,
+);
+router.post(
+  "/staff/branches/:branchId/queue/entries/:entryId/cancel",
+  authMiddleware,
+  cancelStaffQueueEntryRequest,
 );
 
 export { router as queueStaffRoutes };

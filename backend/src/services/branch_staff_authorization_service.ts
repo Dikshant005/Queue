@@ -38,7 +38,7 @@ const rolePermissions = {
     QueuePermission.SKIP_TOKENS,
     QueuePermission.CONFIRM_PRESENCE,
   ],
-  [QueueStaffRole.SERVICE_STAFF]: [],
+  [QueueStaffRole.SERVICE_STAFF]: [QueuePermission.EXECUTE_SERVICE],
 } satisfies Record<StaffRole, readonly Permission[]>;
 
 export type BranchStaffAuthorization =
@@ -46,6 +46,8 @@ export type BranchStaffAuthorization =
       status: "AUTHORIZED";
       branchId: string;
       branchStaffId: string | null;
+      isOwner: boolean;
+      roles: ReadonlySet<StaffRole>;
       permissions: ReadonlySet<Permission>;
     }
   | { status: "BRANCH_NOT_FOUND" }
@@ -72,6 +74,8 @@ export const resolveBranchStaffAuthorization = async (
       status: "AUTHORIZED",
       branchId,
       branchStaffId: null,
+      isOwner: true,
+      roles: new Set<StaffRole>(),
       permissions: new Set(allPermissions),
     };
   }
@@ -98,20 +102,21 @@ export const resolveBranchStaffAuthorization = async (
   });
   if (!staff) return { status: "STAFF_MEMBERSHIP_REQUIRED" };
 
-  const isBranchManager = staff.queueRoles.some(
-    ({ role }) => role === QueueStaffRole.BRANCH_MANAGER,
-  );
+  const roles = new Set(staff.queueRoles.map(({ role }) => role));
+  const isBranchManager = roles.has(QueueStaffRole.BRANCH_MANAGER);
   if (isBranchManager) {
     return {
       status: "AUTHORIZED",
       branchId,
       branchStaffId: staff.id,
+      isOwner: false,
+      roles,
       permissions: new Set(allPermissions),
     };
   }
 
   const permissions = new Set<Permission>();
-  for (const { role } of staff.queueRoles) {
+  for (const role of roles) {
     for (const permission of rolePermissions[role]) {
       permissions.add(permission);
     }
@@ -128,6 +133,8 @@ export const resolveBranchStaffAuthorization = async (
     status: "AUTHORIZED",
     branchId,
     branchStaffId: staff.id,
+    isOwner: false,
+    roles,
     permissions,
   };
 };

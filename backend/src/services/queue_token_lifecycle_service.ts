@@ -1,78 +1,16 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
-
-type QueueOperationActor = {
-  userId: string;
-  branchStaffId: string | null;
-};
-
-type QueueOperationFailure =
-  | "ENTRY_NOT_FOUND"
-  | "LANE_NOT_FOUND"
-  | "QUEUE_SESSION_UNAVAILABLE"
-  | "SESSION_CLOSED"
-  | "LANE_UNAVAILABLE"
-  | "LANE_PAUSED"
-  | "NO_WAITING_TOKEN"
-  | "NO_ISSUED_TOKEN"
-  | "CAPACITY_NOT_RESERVED"
-  | "CAPACITY_LIMIT_REACHED"
-  | "ENTRY_NOT_CALLED"
-  | "RESPONSE_DEADLINE_EXPIRED"
-  | "INVALID_STATE_TRANSITION"
-  | "QUEUE_RELATIONSHIP_INVALID";
-
-type QueueOperationFailureResult = {
-  [Status in QueueOperationFailure]: { status: Status };
-}[QueueOperationFailure];
-
-type TokenData = {
-  id: string;
-  number: number;
-  prefix: string;
-  display: string;
-  status: string;
-};
-
-type LaneContext = {
-  session: { id: string; status: string };
-  sessionLane: {
-    id: string;
-    sessionId: string;
-    laneId: string;
-    capacity: number;
-    lastQueuePositionSequence: number;
-    isPaused: boolean;
-  };
-  lane: { id: string; name: string | null; isActive: boolean };
-};
-
-type LaneContextResult =
-  | { status: "LOCKED"; context: LaneContext }
-  | QueueOperationFailureResult;
-
-type EntryContext = LaneContext & {
-  entry: {
-    id: string;
-    status: string;
-    capacityReserved: boolean;
-    skipCount: number;
-    calledAt: Date | null;
-    responseDeadline: Date | null;
-    presenceConfirmedAt: Date | null;
-    token: {
-      id: string;
-      tokenNumber: number;
-      tokenLetter: string;
-      tokenDisplay: string;
-      status: string;
-    } | null;
-  };
-};
-
-type EntryContextResult =
-  | { status: "LOCKED"; context: EntryContext }
-  | QueueOperationFailureResult;
+import {
+  activeSessionStatuses,
+  lockEntryContext,
+  lockLaneContext,
+  recordEntryEvent,
+  tokenData,
+  type LaneContext,
+  type QueueOperationActor,
+  type QueueOperationFailureResult,
+  type TokenData,
+} from "./queue_lifecycle_helpers.js";
 
 type CallNextData = {
   token: TokenData;
@@ -93,203 +31,6 @@ type PresenceData = {
   token: TokenData;
   entry: { id: string; status: "READY_FOR_SERVICE" };
   confirmedAt: Date;
-};
-
-const activeSessionStatuses = ["open", "stopping_incoming"] as const;
-
-const actorFields = (actor: QueueOperationActor) => ({
-  actorType: actor.branchStaffId ? ("BRANCH_STAFF" as const) : ("BUSINESS_OWNER" as const),
-  actorUserId: actor.branchStaffId ? null : actor.userId,
-  actorStaffId: actor.branchStaffId,
-});
-
-const tokenData = (
-  token: NonNullable<EntryContext["entry"]["token"]>,
-): TokenData => ({
-  id: token.id,
-  number: token.tokenNumber,
-  prefix: token.tokenLetter,
-  display: token.tokenDisplay,
-  status: token.status,
-});
-
-const lockLaneContext = async (
-  transaction: Prisma.TransactionClient,
-  branchId: string,
-  sessionId: string,
-  sessionLaneId: string,
-  laneId: string,
-): Promise<LaneContextResult> => {
-  const sessions = await transaction.$queryRaw<
-    Array<{ id: string; status: string }>
-  >`
-    SELECT "id", "status"
-    FROM "queue_sessions"
-    WHERE "id" = ${sessionId}
-      AND "branch_id" = ${branchId}
-    FOR SHARE
-  `;
-  const session = sessions[0];
-  if (!session) return { status: "QUEUE_SESSION_UNAVAILABLE" };
-  if (!activeSessionStatuses.includes(session.status as (typeof activeSessionStatuses)[number])) {
-    return session.status === "closed"
-      ? { status: "SESSION_CLOSED" }
-      : { status: "QUEUE_SESSION_UNAVAILABLE" };
-  }
-
-  const sessionLanes = await transaction.$queryRaw<
-    Array<{
-      id: string;
-      session_id: string;
-      lane_id: string;
-      capacity: number;
-      last_queue_position_sequence: number;
-      is_paused: boolean;
-    }>
-  >`
-    SELECT "id", "session_id", "lane_id", "capacity",
-           "last_queue_position_sequence", "is_paused"
-    FROM "queue_session_lanes"
-    WHERE "id" = ${sessionLaneId}
-      AND "session_id" = ${sessionId}
-      AND "lane_id" = ${laneId}
-      AND "branch_id" = ${branchId}
-    FOR UPDATE
-  `;
-  const sessionLane = sessionLanes[0];
-  if (!sessionLane) return { status: "QUEUE_SESSION_UNAVAILABLE" };
-
-  const lanes = await transaction.$queryRaw<
-    Array<{ id: string; name: string | null; is_active: boolean }>
-  >`
-    SELECT "id", "name", "is_active"
-    FROM "queue_lanes"
-    WHERE "id" = ${laneId}
-      AND "branch_id" = ${branchId}
-    FOR SHARE
-  `;
-  const lane = lanes[0];
-  if (!lane) return { status: "LANE_NOT_FOUND" };
-  if (!lane.is_active) return { status: "LANE_UNAVAILABLE" };
-
-  return {
-    status: "LOCKED",
-    context: {
-      session,
-      sessionLane: {
-        id: sessionLane.id,
-        sessionId: sessionLane.session_id,
-        laneId: sessionLane.lane_id,
-        capacity: sessionLane.capacity,
-        lastQueuePositionSequence: sessionLane.last_queue_position_sequence,
-        isPaused: sessionLane.is_paused,
-      },
-      lane: { id: lane.id, name: lane.name, isActive: lane.is_active },
-    },
-  };
-};
-
-const lockEntryContext = async (
-  transaction: Prisma.TransactionClient,
-  branchId: string,
-  entryId: string,
-): Promise<EntryContextResult> => {
-  const entryReference = await transaction.queueEntry.findFirst({
-    where: { id: entryId, branchId },
-    select: { queueLaneId: true, sessionLaneId: true },
-  });
-  if (!entryReference) return { status: "ENTRY_NOT_FOUND" };
-
-  const laneReference = await transaction.queueSessionLane.findFirst({
-    where: {
-      id: entryReference.sessionLaneId,
-      laneId: entryReference.queueLaneId,
-      branchId,
-    },
-    select: { id: true, sessionId: true, laneId: true },
-  });
-  if (!laneReference) return { status: "QUEUE_RELATIONSHIP_INVALID" };
-
-  const lockedLane = await lockLaneContext(
-    transaction,
-    branchId,
-    laneReference.sessionId,
-    laneReference.id,
-    laneReference.laneId,
-  );
-  if (lockedLane.status !== "LOCKED") return lockedLane;
-
-  const lockedEntries = await transaction.$queryRaw<Array<{ id: string }>>`
-    SELECT "id"
-    FROM "queue_entries"
-    WHERE "id" = ${entryId}
-      AND "branch_id" = ${branchId}
-      AND "session_lane_id" = ${laneReference.id}
-      AND "queue_lane_id" = ${laneReference.laneId}
-    FOR UPDATE
-  `;
-  if (lockedEntries.length !== 1) return { status: "ENTRY_NOT_FOUND" };
-
-  const entry = await transaction.queueEntry.findFirst({
-    where: { id: entryId, branchId },
-    select: {
-      id: true,
-      status: true,
-      capacityReserved: true,
-      skipCount: true,
-      calledAt: true,
-      presenceConfirmationDeadlineAt: true,
-      presenceConfirmedAt: true,
-      token: {
-        select: {
-          id: true,
-          tokenNumber: true,
-          tokenLetter: true,
-          tokenDisplay: true,
-          status: true,
-        },
-      },
-    },
-  });
-  if (!entry) return { status: "ENTRY_NOT_FOUND" };
-
-  return {
-    status: "LOCKED",
-    context: {
-      ...lockedLane.context,
-      entry: {
-        id: entry.id,
-        status: entry.status,
-        capacityReserved: entry.capacityReserved,
-        skipCount: entry.skipCount,
-        calledAt: entry.calledAt,
-        responseDeadline: entry.presenceConfirmationDeadlineAt,
-        presenceConfirmedAt: entry.presenceConfirmedAt,
-        token: entry.token,
-      },
-    },
-  };
-};
-
-const recordEntryEvent = async (
-  transaction: Prisma.TransactionClient,
-  entryId: string,
-  actor: QueueOperationActor,
-  action: "CALLED" | "SKIPPED" | "PRESENCE_CONFIRMED",
-  previousStatus: "WAITING" | "CALLED",
-  newStatus: "CALLED" | "WAITING" | "READY_FOR_SERVICE",
-  reason?: string,
-) => {
-  await transaction.queueEntryEvent.create({
-    data: {
-      queueEntryId: entryId,
-      previousStatus,
-      newStatus,
-      action,
-      ...actorFields(actor),
-      ...(reason ? { reason } : {}),
-    },
-  });
 };
 
 const getActiveLaneForCall = async (
@@ -459,7 +200,6 @@ export const callNextQueueEntry = async (
       "CALLED",
       "WAITING",
       "CALLED",
-      undefined,
     );
     await transaction.queueTokenEvent.create({
       data: {
@@ -564,7 +304,7 @@ export const skipCalledQueueEntry = async (
       "SKIPPED",
       "CALLED",
       "WAITING",
-      reason ?? undefined,
+      { reason: reason ?? undefined },
     );
     await transaction.queueTokenEvent.create({
       data: {

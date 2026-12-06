@@ -17,3 +17,18 @@ export const declineQueueEntryBodySchema = z
   .strict();
 
 export const skipQueueEntryBodySchema = declineQueueEntryBodySchema;
+
+export const cancelQueueEntryBodySchema = declineQueueEntryBodySchema;
+
+export const assignQueueEntryBodySchema = z
+  .object({
+    staffId: z.string().uuid(),
+  })
+  .strict();
+
+export const reassignQueueEntryBodySchema = z
+  .object({
+    staffId: z.string().uuid(),
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();

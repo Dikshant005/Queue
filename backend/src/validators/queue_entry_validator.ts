@@ -4,6 +4,16 @@ export const queueEntryParamsSchema = z.object({
   branchId: z.string().uuid(),
 });
 
+export const cancelCustomerQueueEntryParamsSchema = z.object({
+  entryId: z.string().uuid(),
+});
+
+export const cancelQueueEntryBodySchema = z
+  .object({
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
+
 export const submitQueueEntryBodySchema = z
   .object({
     branchServiceIds: z.array(z.string().uuid()).min(1),

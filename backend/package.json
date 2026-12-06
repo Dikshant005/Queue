@@ -14,6 +14,8 @@
     "test:queue-staff": "tsx --test test/queue_staff_api.test.ts",
     "test:queue-approval": "tsx --test test/queue_approval_api.test.ts",
     "test:queue-lifecycle": "tsx --test test/queue_token_lifecycle_api.test.ts",
+    "test:queue-execution": "tsx --test test/queue_service_execution_api.test.ts",
+    "test:queue-cancellation": "tsx --test test/queue_cancellation_noshow_api.test.ts",
     "test:queue-integrity": "tsx --test test/queue_migration_integrity.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
