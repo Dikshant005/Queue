@@ -63,9 +63,10 @@ export type LaneContext = {
     capacity: number;
     reservedCount: number;
     lastQueuePositionSequence: number;
+    tokenPrefix: string;
     isPaused: boolean;
   };
-  lane: { id: string; name: string | null; isActive: boolean };
+  lane: { id: string; kind: string; name: string | null; isActive: boolean };
 };
 
 export type LaneContextResult =
@@ -191,11 +192,12 @@ export const lockLaneContext = async (
       capacity: number;
       reserved_count: number;
       last_queue_position_sequence: number;
+      token_prefix: string;
       is_paused: boolean;
     }>
   >`
     SELECT "id", "session_id", "lane_id", "capacity", "reserved_count",
-           "last_queue_position_sequence", "is_paused"
+           "last_queue_position_sequence", "token_prefix", "is_paused"
     FROM "queue_session_lanes"
     WHERE "id" = ${sessionLaneId}
       AND "session_id" = ${sessionId}
@@ -207,9 +209,9 @@ export const lockLaneContext = async (
   if (!sessionLane) return { status: "QUEUE_SESSION_UNAVAILABLE" };
 
   const lanes = await transaction.$queryRaw<
-    Array<{ id: string; name: string | null; is_active: boolean }>
+    Array<{ id: string; kind: string; name: string | null; is_active: boolean }>
   >`
-    SELECT "id", "name", "is_active"
+    SELECT "id", "kind"::text AS kind, "name", "is_active"
     FROM "queue_lanes"
     WHERE "id" = ${laneId}
       AND "branch_id" = ${branchId}
@@ -232,9 +234,15 @@ export const lockLaneContext = async (
         capacity: sessionLane.capacity,
         reservedCount: sessionLane.reserved_count,
         lastQueuePositionSequence: sessionLane.last_queue_position_sequence,
+        tokenPrefix: sessionLane.token_prefix,
         isPaused: sessionLane.is_paused,
       },
-      lane: { id: lane.id, name: lane.name, isActive: lane.is_active },
+      lane: {
+        id: lane.id,
+        kind: lane.kind,
+        name: lane.name,
+        isActive: lane.is_active,
+      },
     },
   };
 };
@@ -361,7 +369,7 @@ export const recordEntryEvent = async (
   entryId: string,
   actor: QueueAuditActor,
   action: (typeof QueueEntryAction)[keyof typeof QueueEntryAction],
-  previousStatus: (typeof QueueEntryStatus)[keyof typeof QueueEntryStatus],
+  previousStatus: (typeof QueueEntryStatus)[keyof typeof QueueEntryStatus] | null,
   newStatus: (typeof QueueEntryStatus)[keyof typeof QueueEntryStatus],
   options: {
     reason?: string;
@@ -459,5 +467,47 @@ export const transitionEntryTokenStatus = async (
     prefix: updatedToken.token_letter,
     display: updatedToken.token_display,
     status: updatedToken.status,
+  };
+};
+
+/** Atomically reserves one lane capacity slot and advances waiting and queue-position sequences. */
+export const reserveSessionLaneCapacitySlot = async (
+  transaction: Prisma.TransactionClient,
+  input: {
+    sessionId: string;
+    sessionLaneId: string;
+    branchId: string;
+  },
+): Promise<{
+  reservedCount: number;
+  waitingSequence: number;
+  queuePositionSequence: number;
+} | null> => {
+  const reservations = await transaction.$queryRaw<
+    Array<{
+      reserved_count: number;
+      last_waiting_sequence: number;
+      last_queue_position_sequence: number;
+    }>
+  >`
+    UPDATE "queue_session_lanes"
+    SET "reserved_count" = "reserved_count" + 1,
+        "last_waiting_sequence" = "last_waiting_sequence" + 1,
+        "last_queue_position_sequence" = "last_queue_position_sequence" + 1,
+        "updated_at" = (clock_timestamp() AT TIME ZONE 'UTC')
+    WHERE "id" = ${input.sessionLaneId}::uuid
+      AND "session_id" = ${input.sessionId}::uuid
+      AND "branch_id" = ${input.branchId}::uuid
+      AND "is_paused" = false
+      AND "reserved_count" < "capacity"
+    RETURNING "reserved_count", "last_waiting_sequence",
+              "last_queue_position_sequence"
+  `;
+  const row = reservations[0];
+  if (!row) return null;
+  return {
+    reservedCount: row.reserved_count,
+    waitingSequence: row.last_waiting_sequence,
+    queuePositionSequence: row.last_queue_position_sequence,
   };
 };

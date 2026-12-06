@@ -1,3 +1,4 @@
+import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
 
 type TokenIssuanceActor = {
@@ -5,7 +6,7 @@ type TokenIssuanceActor = {
   branchStaffId: string | null;
 };
 
-type TokenFailure =
+export type TokenFailure =
   | "ENTRY_NOT_FOUND"
   | "ENTRY_NOT_WAITING"
   | "CAPACITY_NOT_RESERVED"
@@ -19,7 +20,7 @@ type TokenFailureResult = {
   [Status in TokenFailure]: { status: Status };
 }[TokenFailure];
 
-type IssuedTokenData = {
+export type IssuedTokenData = {
   token: {
     id: string;
     number: number;
@@ -199,16 +200,45 @@ export const issueQueueEntryToken = async (
       return { status: "ALREADY_ISSUED", data };
     }
 
-    if (!sessionLane.token_prefix.trim()) {
-      return { status: "TOKEN_PREFIX_NOT_CONFIGURED" };
-    }
+    return allocateTokenForLockedEntry(transaction, {
+      branchId,
+      session,
+      sessionLane: {
+        id: sessionLane.id,
+        sessionId: sessionLane.session_id,
+        tokenPrefix: sessionLane.token_prefix,
+      },
+      lane: { id: lane.id, name: laneName },
+      entry: { id: entry.id, customerId: entry.customerId },
+      actor,
+      enforceFifoOrder: true,
+    });
+  });
 
+/** Allocates the next lane token and records TOKEN_ALLOCATED inside an already-locked queue transaction. */
+export const allocateTokenForLockedEntry = async (
+  transaction: Prisma.TransactionClient,
+  input: {
+    branchId: string;
+    session: { id: string; status: string };
+    sessionLane: { id: string; sessionId: string; tokenPrefix: string };
+    lane: { id: string; name: string };
+    entry: { id: string; customerId: string };
+    actor: TokenIssuanceActor;
+    enforceFifoOrder: boolean;
+  },
+): Promise<{ status: "ISSUED"; data: IssuedTokenData } | TokenFailureResult> => {
+  if (!input.sessionLane.tokenPrefix.trim()) {
+    return { status: "TOKEN_PREFIX_NOT_CONFIGURED" };
+  }
+
+  if (input.enforceFifoOrder) {
     const oldestEligibleEntries = await transaction.$queryRaw<
       Array<{ id: string }>
     >`
       SELECT entry."id"
       FROM "queue_entries" AS entry
-      WHERE entry."session_lane_id" = ${sessionLane.id}
+      WHERE entry."session_lane_id" = ${input.sessionLane.id}
         AND entry."status" = 'WAITING'
         AND entry."capacity_reserved"
         AND NOT EXISTS (
@@ -227,74 +257,75 @@ export const issueQueueEntryToken = async (
         entry."id" ASC
       LIMIT 1
     `;
-    if (oldestEligibleEntries[0]?.id !== entry.id) {
+    if (oldestEligibleEntries[0]?.id !== input.entry.id) {
       return { status: "FIFO_ORDER_VIOLATION" };
     }
+  }
 
-    const counters = await transaction.$queryRaw<
-      Array<{ last_token_number: number }>
-    >`
-      UPDATE "queue_session_lanes"
-      SET "last_token_number" = "last_token_number" + 1,
-          "updated_at" = CURRENT_TIMESTAMP
-      WHERE "id" = ${sessionLane.id}
-        AND "session_id" = ${sessionLane.session_id}
-        AND "branch_id" = ${branchId}
-      RETURNING "last_token_number"
-    `;
-    const tokenNumber = counters[0]?.last_token_number;
-    if (tokenNumber === undefined) {
-      return { status: "QUEUE_SESSION_UNAVAILABLE" };
-    }
+  const counters = await transaction.$queryRaw<
+    Array<{ last_token_number: number }>
+  >`
+    UPDATE "queue_session_lanes"
+    SET "last_token_number" = "last_token_number" + 1,
+        "updated_at" = CURRENT_TIMESTAMP
+    WHERE "id" = ${input.sessionLane.id}
+      AND "session_id" = ${input.sessionLane.sessionId}
+      AND "branch_id" = ${input.branchId}
+    RETURNING "last_token_number"
+  `;
+  const tokenNumber = counters[0]?.last_token_number;
+  if (tokenNumber === undefined) {
+    return { status: "QUEUE_SESSION_UNAVAILABLE" };
+  }
 
-    const prefix = sessionLane.token_prefix;
-    const tokenDisplay = `${prefix}${tokenNumber}`;
-    const token = await transaction.queueToken.create({
-      data: {
-        queueSessionId: laneReference.sessionId,
-        userId: entry.customerId,
-        tokenNumber,
-        tokenLetter: prefix,
-        tokenDisplay,
-        status: "waiting",
-        origin: "QUEUE_ENTRY",
-        queueEntryId: entry.id,
-        sessionLaneId: sessionLane.id,
-      },
-      select: {
-        id: true,
-        tokenNumber: true,
-        tokenLetter: true,
-        tokenDisplay: true,
-        status: true,
-      },
-    });
-
-    await transaction.queueEntryEvent.create({
-      data: {
-        queueEntryId: entry.id,
-        previousStatus: "WAITING",
-        newStatus: "WAITING",
-        action: "TOKEN_ALLOCATED",
-        actorType: actor.branchStaffId ? "BRANCH_STAFF" : "BUSINESS_OWNER",
-        actorUserId: actor.branchStaffId ? null : actor.userId,
-        actorStaffId: actor.branchStaffId,
-      },
-    });
-
-    return {
-      status: "ISSUED",
-      data: {
-        token: {
-          id: token.id,
-          number: token.tokenNumber,
-          prefix: token.tokenLetter,
-          display: token.tokenDisplay,
-          status: token.status,
-        },
-        entry: { id: entry.id, status: "WAITING" },
-        lane: { id: lane.id, name: laneName },
-        session,
-      },
-    };
+  const prefix = input.sessionLane.tokenPrefix;
+  const tokenDisplay = `${prefix}${tokenNumber}`;
+  const token = await transaction.queueToken.create({
+    data: {
+      queueSessionId: input.session.id,
+      userId: input.entry.customerId,
+      tokenNumber,
+      tokenLetter: prefix,
+      tokenDisplay,
+      status: "waiting",
+      origin: "QUEUE_ENTRY",
+      queueEntryId: input.entry.id,
+      sessionLaneId: input.sessionLane.id,
+    },
+    select: {
+      id: true,
+      tokenNumber: true,
+      tokenLetter: true,
+      tokenDisplay: true,
+      status: true,
+    },
   });
+
+  await transaction.queueEntryEvent.create({
+    data: {
+      queueEntryId: input.entry.id,
+      previousStatus: "WAITING",
+      newStatus: "WAITING",
+      action: "TOKEN_ALLOCATED",
+      actorType: input.actor.branchStaffId ? "BRANCH_STAFF" : "BUSINESS_OWNER",
+      actorUserId: input.actor.branchStaffId ? null : input.actor.userId,
+      actorStaffId: input.actor.branchStaffId,
+    },
+  });
+
+  return {
+    status: "ISSUED",
+    data: {
+      token: {
+        id: token.id,
+        number: token.tokenNumber,
+        prefix: token.tokenLetter,
+        display: token.tokenDisplay,
+        status: token.status,
+      },
+      entry: { id: input.entry.id, status: "WAITING" },
+      lane: input.lane,
+      session: input.session,
+    },
+  };
+};

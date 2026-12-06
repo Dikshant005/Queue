@@ -20,6 +20,7 @@ import {
   startQueueEntryService,
 } from "../services/queue_service_execution_service.js";
 import { cancelStaffQueueEntry } from "../services/queue_cancellation_service.js";
+import { checkInAppointmentService } from "../services/queue_appointment_checkin_service.js";
 import {
   branchIdParamsSchema,
   paginationQuerySchema,
@@ -27,7 +28,9 @@ import {
 import {
   assignQueueEntryBodySchema,
   cancelQueueEntryBodySchema,
+  checkInAppointmentServiceBodySchema,
   declineQueueEntryBodySchema,
+  queueAppointmentCheckInParamsSchema,
   queueStaffEntryParamsSchema,
   queueStaffLaneParamsSchema,
   reassignQueueEntryBodySchema,
@@ -135,6 +138,15 @@ const reviewStatusCodes = {
   SAME_STAFF_REASSIGNMENT: 409,
   FORBIDDEN: 403,
   INSUFFICIENT_PERMISSION: 403,
+  BRANCH_NOT_FOUND: 404,
+  APPOINTMENT_NOT_FOUND: 404,
+  APPOINTMENT_SERVICE_NOT_FOUND: 404,
+  APPOINTMENT_NOT_ELIGIBLE: 409,
+  QUEUE_NOT_CONFIGURED: 409,
+  NO_ACTIVE_SESSION: 409,
+  CHECK_IN_TOO_EARLY: 409,
+  CHECK_IN_WINDOW_EXPIRED: 409,
+  ALREADY_CHECKED_IN: 409,
 } as const;
 
 type QueueActionPermission =
@@ -147,7 +159,8 @@ type QueueActionPermission =
   | typeof QueuePermission.ASSIGN_STAFF
   | typeof QueuePermission.REASSIGN_STAFF
   | typeof QueuePermission.EXECUTE_SERVICE
-  | typeof QueuePermission.CANCEL_ENTRIES;
+  | typeof QueuePermission.CANCEL_ENTRIES
+  | typeof QueuePermission.CHECK_IN_APPOINTMENTS;
 
 const authorizeAction = async <T extends { branchId: string }>(
   req: Request,
@@ -497,6 +510,44 @@ export const cancelStaffQueueEntryRequest = async (
   );
   if (result.status === "CANCELLED") {
     return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const checkInAppointmentServiceRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeAction(
+    req,
+    res,
+    queueAppointmentCheckInParamsSchema,
+    QueuePermission.CHECK_IN_APPOINTMENTS,
+  );
+  if (!authorized) return;
+
+  const body = parse(
+    checkInAppointmentServiceBodySchema,
+    req.body ?? {},
+    res,
+  );
+  if (!body) return;
+
+  const result = await checkInAppointmentService(
+    authorized.branchId,
+    authorized.appointmentId,
+    authorized.appointmentServiceId,
+    authorized.actor,
+  );
+  if (result.status === "CHECKED_IN") {
+    return res.status(200).json({ data: result.data });
+  }
+  if (result.status === "ALREADY_CHECKED_IN") {
+    return res
+      .status(409)
+      .json({ status: "ALREADY_CHECKED_IN", data: result.data });
   }
   return res
     .status(reviewStatusCodes[result.status])

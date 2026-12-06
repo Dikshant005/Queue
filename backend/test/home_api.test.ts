@@ -22,7 +22,9 @@ const fixtureUserIds: string[] = [];
 const fixtureBusinessIds: string[] = [];
 const fixtureBranchIds: string[] = [];
 const fixtureServiceIds: string[] = [];
+const fixtureQueueLaneIds: string[] = [];
 const fixtureQueueSessionIds: string[] = [];
+const fixtureQueueEntryIds: string[] = [];
 const fixtureAppointmentIds: string[] = [];
 const fixtureOtpRequestIds: string[] = [];
 let fixtureCategoryId: string | undefined;
@@ -131,16 +133,39 @@ before(async () => {
     select: { id: true },
   });
 
+  await prisma.queueBranchConfiguration.create({
+    data: {
+      branchId: branches[0].id,
+      operatingModel: "TASK",
+      timezone: "UTC",
+      closingTime: new Date("1970-01-01T22:00:00.000Z"),
+    },
+  });
+
+  const queueLane = await prisma.queueLane.create({
+    data: {
+      branchId: branches[0].id,
+      kind: "TASK",
+      branchServiceId: branchService.id,
+      name: `${fixturePrefix}-lane`,
+      capacity: 10,
+      tokenPrefix: "Q",
+    },
+    select: { id: true },
+  });
+  fixtureQueueLaneIds.push(queueLane.id);
+
   const now = new Date();
   const queueSession = await prisma.queueSession.create({
     data: {
+      branchId: branches[0].id,
       branchServiceId: branchService.id,
       sessionDate: new Date(
         Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
       ),
       startsAt: new Date(now.getTime() - 60_000),
       endsAt: new Date(now.getTime() + 60 * 60_000),
-      status: "open",
+      status: "closed",
       lastTokenNumber: 2,
       currentTokenNumber: 0,
     },
@@ -148,23 +173,88 @@ before(async () => {
   });
   fixtureQueueSessionIds.push(queueSession.id);
 
+  const sessionLane = await prisma.queueSessionLane.create({
+    data: {
+      sessionId: queueSession.id,
+      laneId: queueLane.id,
+      branchId: branches[0].id,
+      capacity: 10,
+      tokenPrefix: "Q",
+      isPaused: false,
+    },
+    select: { id: true },
+  });
+
+  await prisma.queueSession.update({
+    where: { id: queueSession.id },
+    data: { status: "open", openedAt: now },
+  });
+
+  await prisma.queueSessionLane.update({
+    where: { id: sessionLane.id },
+    data: {
+      reservedCount: 2,
+      lastTokenNumber: 2,
+      lastWaitingSequence: 2,
+      lastQueuePositionSequence: 2,
+    },
+  });
+
+  const firstEntry = await prisma.queueEntry.create({
+    data: {
+      branchId: branches[0].id,
+      queueLaneId: queueLane.id,
+      sessionLaneId: sessionLane.id,
+      customerId: firstUserId,
+      entryType: "CUSTOMER_TASK",
+      status: "WAITING",
+      capacityReserved: true,
+      waitingSequence: 1,
+      queuePositionSequence: 1,
+      approvedAt: now,
+    },
+    select: { id: true },
+  });
+  const secondEntry = await prisma.queueEntry.create({
+    data: {
+      branchId: branches[0].id,
+      queueLaneId: queueLane.id,
+      sessionLaneId: sessionLane.id,
+      customerId: secondUserId,
+      entryType: "CUSTOMER_TASK",
+      status: "WAITING",
+      capacityReserved: true,
+      waitingSequence: 2,
+      queuePositionSequence: 2,
+      approvedAt: now,
+    },
+    select: { id: true },
+  });
+  fixtureQueueEntryIds.push(firstEntry.id, secondEntry.id);
+
   const firstTokenDisplay = `${fixturePrefix}-Q1`;
   const secondTokenDisplay = `${fixturePrefix}-Q2`;
   await prisma.queueToken.createMany({
     data: [
       {
         queueSessionId: queueSession.id,
+        sessionLaneId: sessionLane.id,
+        queueEntryId: firstEntry.id,
         userId: firstUserId,
         tokenNumber: 1,
         tokenDisplay: firstTokenDisplay,
         status: "waiting",
+        origin: "QUEUE_ENTRY",
       },
       {
         queueSessionId: queueSession.id,
+        sessionLaneId: sessionLane.id,
+        queueEntryId: secondEntry.id,
         userId: secondUserId,
         tokenNumber: 2,
         tokenDisplay: secondTokenDisplay,
         status: "waiting",
+        origin: "QUEUE_ENTRY",
       },
     ],
   });
@@ -237,23 +327,48 @@ after(async () => {
     });
   }
 
-  if (fixtureUserIds.length > 0) {
-    await prisma.user.deleteMany({ where: { id: { in: fixtureUserIds } } });
+  if (fixtureQueueEntryIds.length > 0) {
+    await prisma.queueToken.deleteMany({
+      where: { queueEntryId: { in: fixtureQueueEntryIds } },
+    });
+    await prisma.queueEntry.deleteMany({
+      where: { id: { in: fixtureQueueEntryIds } },
+    });
+  }
+  if (fixtureQueueSessionIds.length > 0) {
+    await prisma.queueSession.updateMany({
+      where: {
+        id: { in: fixtureQueueSessionIds },
+        status: { in: ["open", "stopping_incoming"] },
+      },
+      data: { status: "closed", closedAt: new Date() },
+    });
+    await prisma.queueSession.deleteMany({
+      where: { id: { in: fixtureQueueSessionIds } },
+    });
+  }
+  if (fixtureQueueLaneIds.length > 0) {
+    await prisma.queueLane.deleteMany({
+      where: { id: { in: fixtureQueueLaneIds } },
+    });
+  }
+  if (fixtureBranchIds.length > 0) {
+    await prisma.queueBranchConfiguration.deleteMany({
+      where: { branchId: { in: fixtureBranchIds } },
+    });
   }
   if (fixtureOtpRequestIds.length > 0) {
     await prisma.otpRequest.deleteMany({
       where: { id: { in: fixtureOtpRequestIds } },
     });
   }
-  if (fixtureQueueSessionIds.length > 0) {
-    await prisma.queueSession.deleteMany({
-      where: { id: { in: fixtureQueueSessionIds } },
-    });
-  }
   if (fixtureAppointmentIds.length > 0) {
     await prisma.appointment.deleteMany({
       where: { id: { in: fixtureAppointmentIds } },
     });
+  }
+  if (fixtureUserIds.length > 0) {
+    await prisma.user.deleteMany({ where: { id: { in: fixtureUserIds } } });
   }
   if (fixtureBranchIds.length > 0 || fixtureServiceIds.length > 0) {
     await prisma.branchService.deleteMany({

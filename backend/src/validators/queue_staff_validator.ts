@@ -10,6 +10,14 @@ export const queueStaffLaneParamsSchema = z.object({
   laneId: z.string().uuid(),
 });
 
+export const queueAppointmentCheckInParamsSchema = z.object({
+  branchId: z.string().uuid(),
+  appointmentId: z.string().uuid(),
+  appointmentServiceId: z.string().uuid(),
+});
+
+export const checkInAppointmentServiceBodySchema = z.object({}).strict();
+
 export const declineQueueEntryBodySchema = z
   .object({
     reason: z.string().trim().min(1).max(500).optional(),

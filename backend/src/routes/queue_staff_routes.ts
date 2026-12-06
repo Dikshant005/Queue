@@ -4,6 +4,7 @@ import {
   assignQueueEntryStaffRequest,
   callNextQueueEntryRequest,
   cancelStaffQueueEntryRequest,
+  checkInAppointmentServiceRequest,
   completeQueueEntryServiceRequest,
   confirmQueueEntryPresenceRequest,
   declineQueueEntryRequest,
@@ -76,6 +77,11 @@ router.post(
   "/staff/branches/:branchId/queue/entries/:entryId/cancel",
   authMiddleware,
   cancelStaffQueueEntryRequest,
+);
+router.post(
+  "/staff/branches/:branchId/appointments/:appointmentId/services/:appointmentServiceId/check-in",
+  authMiddleware,
+  checkInAppointmentServiceRequest,
 );
 
 export { router as queueStaffRoutes };
