@@ -66,6 +66,7 @@ const activeStatuses = new Set([
   "PENDING_APPROVAL",
   "WAITING",
   "CALLED",
+  "READY_FOR_SERVICE",
   "IN_SERVICE",
 ]);
 const sessionStatuses = new Set(["open", "stopping_incoming", "closed"]);

@@ -5,8 +5,15 @@ export const queueStaffEntryParamsSchema = z.object({
   entryId: z.string().uuid(),
 });
 
+export const queueStaffLaneParamsSchema = z.object({
+  branchId: z.string().uuid(),
+  laneId: z.string().uuid(),
+});
+
 export const declineQueueEntryBodySchema = z
   .object({
     reason: z.string().trim().min(1).max(500).optional(),
   })
   .strict();
+
+export const skipQueueEntryBodySchema = declineQueueEntryBodySchema;

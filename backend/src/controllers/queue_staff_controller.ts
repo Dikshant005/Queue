@@ -9,12 +9,19 @@ import {
 } from "../services/queue_entry_review_service.js";
 import { issueQueueEntryToken } from "../services/queue_token_issuance_service.js";
 import {
+  callNextQueueEntry,
+  confirmQueueEntryPresence,
+  skipCalledQueueEntry,
+} from "../services/queue_token_lifecycle_service.js";
+import {
   branchIdParamsSchema,
   paginationQuerySchema,
 } from "../validators/discovery_validator.js";
 import {
   declineQueueEntryBodySchema,
   queueStaffEntryParamsSchema,
+  queueStaffLaneParamsSchema,
+  skipQueueEntryBodySchema,
 } from "../validators/queue_staff_validator.js";
 
 const parse = <T>(schema: ZodType<T>, input: unknown, res: Response): T | null => {
@@ -98,24 +105,39 @@ const reviewStatusCodes = {
   FIFO_ORDER_VIOLATION: 409,
   TOKEN_PREFIX_NOT_CONFIGURED: 409,
   ENTRY_QUEUE_RELATIONSHIP_INVALID: 409,
+  LANE_NOT_FOUND: 404,
+  SESSION_CLOSED: 409,
+  LANE_UNAVAILABLE: 409,
+  LANE_PAUSED: 409,
+  NO_WAITING_TOKEN: 409,
+  NO_ISSUED_TOKEN: 409,
+  CAPACITY_LIMIT_REACHED: 409,
+  ENTRY_NOT_CALLED: 409,
+  RESPONSE_DEADLINE_EXPIRED: 409,
+  INVALID_STATE_TRANSITION: 409,
+  QUEUE_RELATIONSHIP_INVALID: 409,
 } as const;
 
-type EntryActionPermission =
+type QueueActionPermission =
   | typeof QueuePermission.APPROVE_REQUESTS
   | typeof QueuePermission.DECLINE_REQUESTS
-  | typeof QueuePermission.ISSUE_TOKENS;
+  | typeof QueuePermission.ISSUE_TOKENS
+  | typeof QueuePermission.CALL_TOKENS
+  | typeof QueuePermission.SKIP_TOKENS
+  | typeof QueuePermission.CONFIRM_PRESENCE;
 
-const authorizeEntryAction = async (
+const authorizeAction = async <T extends { branchId: string }>(
   req: Request,
   res: Response,
-  permission: EntryActionPermission,
+  schema: ZodType<T>,
+  permission: QueueActionPermission,
 ) => {
   if (!req.userId) {
     res.status(401).json({ status: "UNAUTHORIZED" });
     return null;
   }
 
-  const params = parse(queueStaffEntryParamsSchema, req.params, res);
+  const params = parse(schema, req.params, res);
   if (!params) return null;
 
   const authorization = await resolveBranchStaffAuthorization(
@@ -143,6 +165,12 @@ const authorizeEntryAction = async (
     },
   };
 };
+
+const authorizeEntryAction = (
+  req: Request,
+  res: Response,
+  permission: QueueActionPermission,
+) => authorizeAction(req, res, queueStaffEntryParamsSchema, permission);
 
 export const approveQueueEntryRequest = async (
   req: Request,
@@ -230,6 +258,86 @@ export const issueQueueEntryTokenRequest = async (
     authorized.actor,
   );
   if (result.status === "ISSUED" || result.status === "ALREADY_ISSUED") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const callNextQueueEntryRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeAction(
+    req,
+    res,
+    queueStaffLaneParamsSchema,
+    QueuePermission.CALL_TOKENS,
+  );
+  if (!authorized) return;
+
+  const result = await callNextQueueEntry(
+    authorized.branchId,
+    authorized.laneId,
+    authorized.actor,
+  );
+  if (result.status === "CALLED") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const skipQueueEntryRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeEntryAction(
+    req,
+    res,
+    QueuePermission.SKIP_TOKENS,
+  );
+  if (!authorized) return;
+
+  const body = parse(skipQueueEntryBodySchema, req.body ?? {}, res);
+  if (!body) return;
+
+  const result = await skipCalledQueueEntry(
+    authorized.branchId,
+    authorized.entryId,
+    authorized.actor,
+    body.reason ?? null,
+  );
+  if (result.status === "SKIPPED") {
+    return res.status(200).json({ data: result.data });
+  }
+  return res
+    .status(reviewStatusCodes[result.status])
+    .json({ status: result.status });
+};
+
+export const confirmQueueEntryPresenceRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const authorized = await authorizeEntryAction(
+    req,
+    res,
+    QueuePermission.CONFIRM_PRESENCE,
+  );
+  if (!authorized) return;
+
+  const result = await confirmQueueEntryPresence(
+    authorized.branchId,
+    authorized.entryId,
+    authorized.actor,
+  );
+  if (
+    result.status === "CONFIRMED" ||
+    result.status === "ALREADY_CONFIRMED"
+  ) {
     return res.status(200).json({ data: result.data });
   }
   return res

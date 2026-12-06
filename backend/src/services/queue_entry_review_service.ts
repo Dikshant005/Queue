@@ -305,18 +305,24 @@ export const approveQueueEntry = async (
       }
 
       const reservations = await transaction.$queryRaw<
-        Array<{ reserved_count: number; last_waiting_sequence: number }>
+        Array<{
+          reserved_count: number;
+          last_waiting_sequence: number;
+          last_queue_position_sequence: number;
+        }>
       >`
         UPDATE "queue_session_lanes"
         SET "reserved_count" = "reserved_count" + 1,
             "last_waiting_sequence" = "last_waiting_sequence" + 1,
+            "last_queue_position_sequence" = "last_queue_position_sequence" + 1,
             "updated_at" = CURRENT_TIMESTAMP
         WHERE "id" = ${sessionLane.id}
           AND "session_id" = ${sessionLane.sessionId}
           AND "branch_id" = ${branchId}
           AND "is_paused" = false
           AND "reserved_count" < "capacity"
-        RETURNING "reserved_count", "last_waiting_sequence"
+        RETURNING "reserved_count", "last_waiting_sequence",
+                  "last_queue_position_sequence"
       `;
       const reservation = reservations[0];
       if (!reservation) {
@@ -336,6 +342,7 @@ export const approveQueueEntry = async (
           status: "WAITING",
           capacityReserved: true,
           waitingSequence: reservation.last_waiting_sequence,
+          queuePositionSequence: reservation.last_queue_position_sequence,
           approvedAt: new Date(),
           approvedByStaffId: actor.branchStaffId,
         },

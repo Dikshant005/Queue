@@ -45,6 +45,7 @@ enum QueueEntryStatus {
   PENDING_APPROVAL
   WAITING
   CALLED
+  READY_FOR_SERVICE
   IN_SERVICE
   COMPLETED
   CANCELLED
@@ -554,24 +555,25 @@ model QueueLane {
 }
 
 model QueueSessionLane {
-  id                  String                     @id @default(uuid()) @db.Uuid
-  sessionId           String                     @map("session_id") @db.Uuid
-  laneId              String                     @map("lane_id") @db.Uuid
-  branchId            String                     @map("branch_id") @db.Uuid
-  capacity            Int
-  reservedCount       Int                        @default(0) @map("reserved_count")
-  lastTokenNumber     Int                        @default(0) @map("last_token_number")
-  lastWaitingSequence Int                        @default(0) @map("last_waiting_sequence")
-  tokenPrefix         String                     @map("token_prefix")
-  isPaused            Boolean                    @default(false) @map("is_paused")
-  createdAt           DateTime                   @default(now()) @map("created_at")
-  updatedAt           DateTime                   @updatedAt @map("updated_at")
-  session             QueueSession               @relation(fields: [sessionId, branchId], references: [id, branchId], onDelete: Cascade)
-  lane                QueueLane                  @relation(fields: [laneId, branchId], references: [id, branchId], onDelete: Cascade)
-  entries             QueueEntry[]
-  tokens              QueueToken[]
-  events              QueueLaneEvent[]
-  capacityHistory     QueueLaneCapacityHistory[]
+  id                        String                     @id @default(uuid()) @db.Uuid
+  sessionId                 String                     @map("session_id") @db.Uuid
+  laneId                    String                     @map("lane_id") @db.Uuid
+  branchId                  String                     @map("branch_id") @db.Uuid
+  capacity                  Int
+  reservedCount             Int                        @default(0) @map("reserved_count")
+  lastTokenNumber           Int                        @default(0) @map("last_token_number")
+  lastWaitingSequence       Int                        @default(0) @map("last_waiting_sequence")
+  lastQueuePositionSequence Int                        @default(0) @map("last_queue_position_sequence")
+  tokenPrefix               String                     @map("token_prefix")
+  isPaused                  Boolean                    @default(false) @map("is_paused")
+  createdAt                 DateTime                   @default(now()) @map("created_at")
+  updatedAt                 DateTime                   @updatedAt @map("updated_at")
+  session                   QueueSession               @relation(fields: [sessionId, branchId], references: [id, branchId], onDelete: Cascade)
+  lane                      QueueLane                  @relation(fields: [laneId, branchId], references: [id, branchId], onDelete: Cascade)
+  entries                   QueueEntry[]
+  tokens                    QueueToken[]
+  events                    QueueLaneEvent[]
+  capacityHistory           QueueLaneCapacityHistory[]
 
   @@unique([id, branchId, laneId])
   @@unique([sessionId, laneId])
@@ -599,6 +601,7 @@ model QueueEntry {
   capacityReserved               Boolean             @default(false) @map("capacity_reserved")
   capacityReleasedAt             DateTime?           @map("capacity_released_at")
   waitingSequence                Int?                @map("waiting_sequence")
+  queuePositionSequence          Int?                @map("queue_position_sequence")
   skipCount                      Int                 @default(0) @map("skip_count")
   calledAt                       DateTime?           @map("called_at")
   presenceConfirmationDeadlineAt DateTime?           @map("presence_confirmation_deadline_at")
