@@ -9,6 +9,7 @@ import { authRoutes } from "./routes/auth_routes.js";
 import { customerHomeRoutes } from "./routes/customer_home_routes.js";
 import { discoveryRoutes } from "./routes/discovery_routes.js";
 import { favoritesRoutes } from "./routes/favorites_routes.js";
+import { queueEntryRoutes } from "./routes/queue_entry_routes.js";
 
 const app = express();
 
@@ -20,6 +21,7 @@ app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1", customerHomeRoutes);
 app.use("/api/v1", discoveryRoutes);
 app.use("/api/v1", favoritesRoutes);
+app.use("/api/v1", queueEntryRoutes);
 
 app.get("/", async (_req: Request, res: Response) => {
   try {

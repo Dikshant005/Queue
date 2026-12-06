@@ -201,7 +201,6 @@ export const getBranchQueueInformation = async (
           AND session."status" = 'open'
           AND lane_source."is_active"
           AND NOT COALESCE(lane_source."is_paused", FALSE)
-          AND lane_source."session_capacity" > lane_source."reserved_count"
           AND CASE
             WHEN configuration."operating_model" = 'VISIT' THEN EXISTS (
               SELECT 1

@@ -540,12 +540,12 @@ test("inactive lanes and their services do not accept new requests", async () =>
   assert.equal(data.services[0].acceptsNewRequests, false);
 });
 
-test("full lanes expose zero available capacity and reject requests", async () => {
+test("full lanes expose zero available capacity and still accept pending requests", async () => {
   const response = await get(`/api/v1/branches/${scenarios.full.branchId}/queue`);
   const { data } = await response.json();
   assert.equal(data.lanes[0].capacity, 2);
   assert.equal(data.lanes[0].availableCapacity, 0);
-  assert.equal(data.lanes[0].acceptsNewRequests, false);
+  assert.equal(data.lanes[0].acceptsNewRequests, true);
   assert.equal(data.lanes[0].waitingCount, 2);
 });
 
