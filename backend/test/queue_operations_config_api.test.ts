@@ -1466,3 +1466,255 @@ test("branch closing worker auto-declines pending entries across timezones/DST, 
   const nsResult = await processExpiredNoShowBatch({ batchSize: 5 });
   assert.equal(nsResult.failedCount, 0);
 });
+
+test("hardening races: submission vs session close/lane pause, capacity update vs approval, and no-show + branch closing interplay", async () => {
+  // 1. Repeated concurrent customer submit vs closeBranchQueueSession never leaves active entry in closed session
+  for (let round = 0; round < 5; round += 1) {
+    const f = await createBranchFixture(`race-submit-close-${round}`);
+    assert.equal(
+      (
+        await send(`/api/v1/staff/branches/${f.branchId}/queue/configuration`, {
+          method: "PUT",
+          userId: f.manager.userId,
+          body: {
+            operatingModel: "VISIT",
+            timezone: "UTC",
+            closingTime: "23:59:00",
+            visitLane: { name: "Main", tokenPrefix: "M", capacity: 5 },
+          },
+        })
+      ).status,
+      200,
+    );
+    const openRes = await send(
+      `/api/v1/staff/branches/${f.branchId}/queue/sessions/open`,
+      { userId: f.operator.userId },
+    );
+    assert.equal(openRes.status, 200);
+    const sessionId = (
+      (await openRes.json()) as { data: { session: { id: string } } }
+    ).data.session.id;
+
+    const customerId = await createUser(`race-cust-${round}`);
+    const [submitRes, closeRes] = await Promise.all([
+      send(`/api/v1/branches/${f.branchId}/queue/entries`, {
+        userId: customerId,
+        body: {
+          branchServiceIds: [f.branchServiceIds[0]],
+          idempotencyKey: `${prefix}-sc-${round}`,
+        },
+      }),
+      send(`/api/v1/staff/branches/${f.branchId}/queue/sessions/close`, {
+        userId: f.operator.userId,
+      }),
+    ]);
+
+    const sessionRow = await prisma.queueSession.findUniqueOrThrow({
+      where: { id: sessionId },
+      select: { status: true },
+    });
+    const entryCount = await prisma.queueEntry.count({
+      where: { branchId: f.branchId },
+    });
+
+    if (closeRes.status === 200) {
+      assert.equal(submitRes.status, 409);
+      assert.equal(sessionRow.status, "closed");
+      assert.equal(entryCount, 0);
+    } else {
+      assert.equal(submitRes.status, 201);
+      assert.equal(closeRes.status, 409);
+      assert.equal(sessionRow.status, "open");
+      assert.equal(entryCount, 1);
+    }
+  }
+
+  // 2. Concurrent capacity reduction vs approval never exceeds capacity or causes 500
+  const capFixture = await createBranchFixture("race-cap-approve");
+  const cfgRes = await send(
+    `/api/v1/staff/branches/${capFixture.branchId}/queue/configuration`,
+    {
+      method: "PUT",
+      userId: capFixture.manager.userId,
+      body: {
+        operatingModel: "VISIT",
+        timezone: "UTC",
+        closingTime: "23:59:00",
+        visitLane: { name: "CapLane", tokenPrefix: "C", capacity: 2 },
+      },
+    },
+  );
+  assert.equal(cfgRes.status, 200);
+  const cfgData = (
+    await cfgRes.json()
+  ) as {
+    data: { lanes: Array<{ id: string }> };
+  };
+  const laneId = cfgData.data.lanes[0].id;
+  assert.equal(
+    (
+      await send(
+        `/api/v1/staff/branches/${capFixture.branchId}/queue/sessions/open`,
+        { userId: capFixture.operator.userId },
+      )
+    ).status,
+    200,
+  );
+  const cust1 = await createUser("cap-race-1");
+  const cust2 = await createUser("cap-race-2");
+  const sub1 = await send(`/api/v1/branches/${capFixture.branchId}/queue/entries`, {
+    userId: cust1,
+    body: { branchServiceIds: [capFixture.branchServiceIds[0]], idempotencyKey: `${prefix}-cr-1` },
+  });
+  const sub2 = await send(`/api/v1/branches/${capFixture.branchId}/queue/entries`, {
+    userId: cust2,
+    body: { branchServiceIds: [capFixture.branchServiceIds[0]], idempotencyKey: `${prefix}-cr-2` },
+  });
+  const entry1Id = ((await sub1.json()) as { data: { id: string } }).data.id;
+  const entry2Id = ((await sub2.json()) as { data: { id: string } }).data.id;
+  assert.equal(
+    (
+      await send(
+        `/api/v1/staff/branches/${capFixture.branchId}/queue/entries/${entry1Id}/approve`,
+        { userId: capFixture.operator.userId },
+      )
+    ).status,
+    200,
+  );
+
+  const [capUpdateRes, approve2Res] = await Promise.all([
+    send(
+      `/api/v1/staff/branches/${capFixture.branchId}/queue/lanes/${laneId}/capacity`,
+      {
+        method: "PATCH",
+        userId: capFixture.manager.userId,
+        body: { capacity: 1, reason: "Shift shrink" },
+      },
+    ),
+    send(
+      `/api/v1/staff/branches/${capFixture.branchId}/queue/entries/${entry2Id}/approve`,
+      { userId: capFixture.operator.userId },
+    ),
+  ]);
+  assert.ok([200, 409].includes(capUpdateRes.status));
+  assert.ok([200, 409].includes(approve2Res.status));
+  assert.equal(
+    [capUpdateRes.status, approve2Res.status].filter((s) => s === 200).length,
+    1,
+  );
+  const finalSessionLane = await prisma.queueSessionLane.findFirstOrThrow({
+    where: { branchId: capFixture.branchId, laneId },
+    select: { capacity: true, reservedCount: true },
+  });
+  assert.ok(finalSessionLane.reservedCount <= finalSessionLane.capacity);
+
+  // 3. No-show worker + branch closing do not interfere when expired CALLED and PENDING_APPROVAL coexist past closing
+  const interplay = await createBranchFixture("interplay-ns-close");
+  const pastClose = await getDbTimeInfo("UTC", -10);
+  const interplayCfg = await send(
+    `/api/v1/staff/branches/${interplay.branchId}/queue/configuration`,
+    {
+      method: "PUT",
+      userId: interplay.manager.userId,
+      body: {
+        operatingModel: "VISIT",
+        timezone: "UTC",
+        closingTime: pastClose.target_hhmmss,
+        visitLane: { name: "InterplayLane", tokenPrefix: "I", capacity: 3 },
+      },
+    },
+  );
+  assert.equal(interplayCfg.status, 200);
+  const interplayLaneId = (
+    (await interplayCfg.json()) as { data: { lanes: Array<{ id: string }> } }
+  ).data.lanes[0].id;
+  const openInterplay = await send(
+    `/api/v1/staff/branches/${interplay.branchId}/queue/sessions/open`,
+    { userId: interplay.operator.userId },
+  );
+  assert.equal(openInterplay.status, 200);
+  const interplaySessionId = (
+    (await openInterplay.json()) as { data: { session: { id: string } } }
+  ).data.session.id;
+  await prisma.queueSession.update({
+    where: { id: interplaySessionId },
+    data: { branchCloseAt: pastClose.utc_ts },
+  });
+
+  const calledCust = await createUser("interplay-called");
+  const pendingCust = await createUser("interplay-pending");
+  const calledSub = await send(
+    `/api/v1/branches/${interplay.branchId}/queue/entries`,
+    {
+      userId: calledCust,
+      body: { branchServiceIds: [interplay.branchServiceIds[0]], idempotencyKey: `${prefix}-ic` },
+    },
+  );
+  const pendingSub = await send(
+    `/api/v1/branches/${interplay.branchId}/queue/entries`,
+    {
+      userId: pendingCust,
+      body: { branchServiceIds: [interplay.branchServiceIds[0]], idempotencyKey: `${prefix}-ip` },
+    },
+  );
+  const calledEntryId = ((await calledSub.json()) as { data: { id: string } }).data.id;
+  const pendingEntryId = ((await pendingSub.json()) as { data: { id: string } }).data.id;
+
+  assert.equal(
+    (
+      await send(
+        `/api/v1/staff/branches/${interplay.branchId}/queue/entries/${calledEntryId}/approve`,
+        { userId: interplay.operator.userId },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await send(
+        `/api/v1/staff/branches/${interplay.branchId}/queue/entries/${calledEntryId}/issue-token`,
+        { userId: interplay.operator.userId },
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    (
+      await send(
+        `/api/v1/staff/branches/${interplay.branchId}/queue/lanes/${interplayLaneId}/call-next`,
+        { userId: interplay.operator.userId },
+      )
+    ).status,
+    200,
+  );
+  await prisma.$executeRaw`
+    UPDATE "queue_entries"
+    SET "presence_confirmation_deadline_at" = clock_timestamp() - interval '15 seconds'
+    WHERE "id" = ${calledEntryId}::uuid
+  `;
+
+  // Run closing batch first -> declines pending, leaves called untouched
+  await processBranchClosingPendingBatch({ batchSize: 10 });
+  assert.equal(
+    (await prisma.queueEntry.findUniqueOrThrow({ where: { id: pendingEntryId } })).status,
+    "DECLINED",
+  );
+  assert.equal(
+    (await prisma.queueEntry.findUniqueOrThrow({ where: { id: calledEntryId } })).status,
+    "CALLED",
+  );
+
+  // Run no-show batch -> transitions expired CALLED -> NO_SHOW, frees capacity
+  await processExpiredNoShowBatch({ batchSize: 10 });
+  assert.equal(
+    (await prisma.queueEntry.findUniqueOrThrow({ where: { id: calledEntryId } })).status,
+    "NO_SHOW",
+  );
+
+  // Now session has 0 unresolved entries and closes cleanly
+  const finalClose = await send(
+    `/api/v1/staff/branches/${interplay.branchId}/queue/sessions/close`,
+    { userId: interplay.operator.userId },
+  );
+  assert.equal(finalClose.status, 200);
+});

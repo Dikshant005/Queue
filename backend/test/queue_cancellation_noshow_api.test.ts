@@ -1231,3 +1231,54 @@ test("cancellation audit failure rolls back entry, token, and capacity; worker c
   await worker.stop();
   assert.equal(worker.isRunning(), false);
 });
+
+test("concurrent customer cancellation and service start serialize cleanly", async () => {
+  const fixture = await createFixture("cancel-start-race", { capacity: 2 });
+  const staff = await createStaff(fixture, "race-staff", {
+    roles: [QueueStaffRole.SERVICE_STAFF],
+    qualifiedBranchServiceIds: fixture.branchServiceIds,
+  });
+  const ready = await createReadyEntry(fixture, "cancel-vs-start");
+  const assigned = await send(assignPath(fixture, ready.entryId), {
+    userId: fixture.manager.userId,
+    body: { staffId: staff.branchStaffId },
+  });
+  assert.equal(assigned.status, 200);
+
+  const [cancelRes, startRes] = await Promise.all([
+    send(customerCancelPath(ready.entryId), {
+      userId: ready.customerId,
+      body: { reason: "Customer racing start" },
+    }),
+    send(startServicePath(fixture, ready.entryId), {
+      userId: staff.userId,
+    }),
+  ]);
+  const statuses = [cancelRes.status, startRes.status].sort();
+  assert.deepEqual(statuses, [200, 409]);
+
+  const [entryState, laneState] = await Promise.all([
+    prisma.queueEntry.findUniqueOrThrow({
+      where: { id: ready.entryId },
+      select: { status: true, capacityReserved: true },
+    }),
+    prisma.queueSessionLane.findUniqueOrThrow({
+      where: { id: fixture.sessionLaneId },
+      select: { reservedCount: true },
+    }),
+  ]);
+
+  if (cancelRes.status === 200) {
+    assert.deepEqual(entryState, {
+      status: "CANCELLED",
+      capacityReserved: false,
+    });
+    assert.equal(laneState.reservedCount, 0);
+  } else {
+    assert.deepEqual(entryState, {
+      status: "IN_SERVICE",
+      capacityReserved: true,
+    });
+    assert.equal(laneState.reservedCount, 1);
+  }
+});

@@ -1649,3 +1649,51 @@ test("authorization enforces SKIP_TOKENS and CONFIRM_PRESENCE across roles and o
     actorStaffId: null,
   });
 });
+
+test("skip and call-next races serialize cleanly across called and waiting entries", async () => {
+  const fixture = await createFixture("skip-call-next-race", { capacity: 2 });
+  const first = await createWaitingEntry(fixture, "skip-call-first");
+  const second = await createWaitingEntry(fixture, "skip-call-second");
+  assert.equal(
+    (await send(callPath(fixture), { userId: fixture.operator.userId })).status,
+    200,
+  );
+
+  const [skipRes, callRes] = await Promise.all([
+    send(skipPath(fixture, first.id), { userId: fixture.operator.userId }),
+    send(callPath(fixture), { userId: fixture.operator.userId }),
+  ]);
+  assert.equal(skipRes.status, 200);
+  assert.equal(callRes.status, 200);
+
+  const callBody = await responseBody<{
+    data: { entry: { id: string; status: string } };
+  }>(callRes);
+  assert.equal(callBody.data.entry.id, second.id);
+  assert.equal(callBody.data.entry.status, "CALLED");
+
+  const [firstState, secondState, laneState] = await Promise.all([
+    prisma.queueEntry.findUniqueOrThrow({
+      where: { id: first.id },
+      select: { status: true, skipCount: true, capacityReserved: true },
+    }),
+    prisma.queueEntry.findUniqueOrThrow({
+      where: { id: second.id },
+      select: { status: true, capacityReserved: true },
+    }),
+    prisma.queueSessionLane.findUniqueOrThrow({
+      where: { id: fixture.sessionLaneId },
+      select: { reservedCount: true },
+    }),
+  ]);
+  assert.deepEqual(firstState, {
+    status: "WAITING",
+    skipCount: 1,
+    capacityReserved: true,
+  });
+  assert.deepEqual(secondState, {
+    status: "CALLED",
+    capacityReserved: true,
+  });
+  assert.equal(laneState.reservedCount, 2);
+});

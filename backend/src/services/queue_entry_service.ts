@@ -123,6 +123,52 @@ const isServiceEligible = (
   service: { isActive: boolean; queueEnabled: boolean },
 ): boolean => service.isActive && service.queueEnabled;
 
+const fetchAndValidateBranchServices = async (
+  transaction: Prisma.TransactionClient,
+  branchId: string,
+  businessId: string,
+  branchServiceIds: string[],
+) => {
+  const branchServices = await transaction.branchService.findMany({
+    where: {
+      branchId,
+      id: { in: branchServiceIds },
+      service: { is: { businessId } },
+    },
+    select: {
+      id: true,
+      isActive: true,
+      queueEnabled: true,
+      price: true,
+      durationMinutes: true,
+      service: { select: { name: true } },
+    },
+  });
+  if (branchServices.length !== branchServiceIds.length) {
+    return { status: "BRANCH_SERVICE_NOT_FOUND" as const };
+  }
+  if (branchServices.some((service) => !isServiceEligible(service))) {
+    return { status: "QUEUE_SERVICE_UNAVAILABLE" as const };
+  }
+
+  const branchServiceById = new Map(
+    branchServices.map((service) => [service.id.toLowerCase(), service]),
+  );
+  const orderedServices = branchServiceIds.map((id) =>
+    branchServiceById.get(id.toLowerCase()),
+  );
+  if (orderedServices.some((service) => service === undefined)) {
+    return { status: "BRANCH_SERVICE_NOT_FOUND" as const };
+  }
+
+  return {
+    status: "OK" as const,
+    orderedServices: orderedServices.filter(
+      (service): service is NonNullable<typeof service> => service !== undefined,
+    ),
+  };
+};
+
 export const submitCustomerQueueEntry = async (
   customerId: string,
   branchId: string,
@@ -190,49 +236,40 @@ export const submitCustomerQueueEntry = async (
         return { status: "TASK_REQUIRES_ONE_SERVICE" };
       }
 
-      const session = await transaction.queueSession.findFirst({
+      const sessionRef = await transaction.queueSession.findFirst({
         where: {
           branchId,
           status: { in: ["open", "stopping_incoming"] },
         },
-        select: { id: true, status: true },
+        select: { id: true },
       });
-      if (!session) return { status: "NO_ACTIVE_SESSION" };
+      if (!sessionRef) return { status: "NO_ACTIVE_SESSION" };
+
+      // Canonical lock order: session -> session lane -> lane -> branch services.
+      const lockedSessions = await transaction.$queryRaw<
+        Array<{ id: string; status: string }>
+      >`
+        SELECT "id", "status"::text AS status
+        FROM "queue_sessions"
+        WHERE "id" = ${sessionRef.id}::uuid
+          AND "branch_id" = ${branchId}::uuid
+        FOR SHARE
+      `;
+      const session = lockedSessions[0];
+      if (!session || session.status === "closed") {
+        return { status: "NO_ACTIVE_SESSION" };
+      }
       if (session.status === "stopping_incoming") {
         return { status: "QUEUE_STOPPING_INCOMING" };
       }
 
-      const branchServices = await transaction.branchService.findMany({
-        where: {
-          branchId,
-          id: { in: input.branchServiceIds },
-          service: { is: { businessId: branch.businessId } },
-        },
-        select: {
-          id: true,
-          isActive: true,
-          queueEnabled: true,
-          price: true,
-          durationMinutes: true,
-          service: { select: { name: true } },
-        },
-      });
-      if (branchServices.length !== input.branchServiceIds.length) {
-        return { status: "BRANCH_SERVICE_NOT_FOUND" };
-      }
-      if (branchServices.some((service) => !isServiceEligible(service))) {
-        return { status: "QUEUE_SERVICE_UNAVAILABLE" };
-      }
-
-      const branchServiceById = new Map(
-        branchServices.map((service) => [service.id.toLowerCase(), service]),
+      const precheck = await fetchAndValidateBranchServices(
+        transaction,
+        branchId,
+        branch.businessId,
+        input.branchServiceIds,
       );
-      const orderedServices = input.branchServiceIds.map((id) =>
-        branchServiceById.get(id.toLowerCase()),
-      );
-      if (orderedServices.some((service) => service === undefined)) {
-        return { status: "BRANCH_SERVICE_NOT_FOUND" };
-      }
+      if (precheck.status !== "OK") return { status: precheck.status };
 
       const lane =
         configuration.operatingModel === "VISIT"
@@ -249,14 +286,55 @@ export const submitCustomerQueueEntry = async (
             );
       if (!lane) return { status: "QUEUE_LANE_UNAVAILABLE" };
 
-      const sessionLane = await transaction.queueSessionLane.findUnique({
-        where: {
-          sessionId_laneId: { sessionId: session.id, laneId: lane.id },
-        },
-        select: { id: true, isPaused: true },
-      });
+      const lockedSessionLanes = await transaction.$queryRaw<
+        Array<{ id: string; is_paused: boolean }>
+      >`
+        SELECT "id", "is_paused"
+        FROM "queue_session_lanes"
+        WHERE "session_id" = ${session.id}::uuid
+          AND "lane_id" = ${lane.id}::uuid
+          AND "branch_id" = ${branchId}::uuid
+        FOR SHARE
+      `;
+      const sessionLane = lockedSessionLanes[0];
       if (!sessionLane) return { status: "QUEUE_LANE_UNAVAILABLE" };
-      if (sessionLane.isPaused) return { status: "QUEUE_LANE_PAUSED" };
+      if (sessionLane.is_paused) return { status: "QUEUE_LANE_PAUSED" };
+
+      const lockedLanes = await transaction.$queryRaw<
+        Array<{ is_active: boolean }>
+      >`
+        SELECT "is_active"
+        FROM "queue_lanes"
+        WHERE "id" = ${lane.id}::uuid
+          AND "branch_id" = ${branchId}::uuid
+        FOR SHARE
+      `;
+      if (!lockedLanes[0]?.is_active) {
+        return { status: "QUEUE_LANE_UNAVAILABLE" };
+      }
+
+      const normalizedServiceIds = [
+        ...new Set(input.branchServiceIds.map((id) => id.toLowerCase())),
+      ].sort();
+      await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT bs."id"
+        FROM "branch_services" AS bs
+        WHERE bs."branch_id" = ${branchId}::uuid
+          AND bs."id" = ANY(${normalizedServiceIds}::uuid[])
+        ORDER BY bs."id" ASC
+        FOR SHARE OF bs
+      `;
+
+      const validatedServices = await fetchAndValidateBranchServices(
+        transaction,
+        branchId,
+        branch.businessId,
+        input.branchServiceIds,
+      );
+      if (validatedServices.status !== "OK") {
+        return { status: validatedServices.status };
+      }
+      const { orderedServices } = validatedServices;
 
       const entry = await transaction.queueEntry.create({
         data: {

@@ -1177,6 +1177,54 @@ test("concurrent approval and decline of one entry produce one transition and ev
     })).reservedCount,
     updatedEntry.status === "WAITING" ? 1 : 0,
   );
+
+  const beforeDoubleApprove = (
+    await prisma.queueSessionLane.findUniqueOrThrow({
+      where: { id: stateRace.sessionLaneId },
+      select: { reservedCount: true },
+    })
+  ).reservedCount;
+  const doubleApproveEntry = await createEntry(stateRace, "double-approve-entry");
+  const doubleApproveResponses = await Promise.all([
+    send(approvePath(stateRace, doubleApproveEntry), {
+      userId: stateRaceOperator.userId,
+    }),
+    send(approvePath(stateRace, doubleApproveEntry), {
+      userId: stateRaceOperator.userId,
+    }),
+  ]);
+  const doubleApproveBodies = await Promise.all(
+    doubleApproveResponses.map((response) => response.json()),
+  );
+  assert.equal(
+    doubleApproveResponses.filter(({ status }) => status === 200).length,
+    1,
+  );
+  assert.equal(
+    doubleApproveResponses.filter(({ status }) => status === 409).length,
+    1,
+  );
+  assert.equal(
+    doubleApproveBodies.filter(
+      ({ status }: { status?: string }) => status === "ENTRY_NOT_PENDING",
+    ).length,
+    1,
+  );
+  assert.equal(
+    (
+      await prisma.queueSessionLane.findUniqueOrThrow({
+        where: { id: stateRace.sessionLaneId },
+        select: { reservedCount: true },
+      })
+    ).reservedCount,
+    beforeDoubleApprove + 1,
+  );
+  assert.equal(
+    await prisma.queueEntryEvent.count({
+      where: { queueEntryId: doubleApproveEntry, action: "APPROVED" },
+    }),
+    1,
+  );
 });
 
 test("TASK entries approve only through their matching task lane", async () => {
