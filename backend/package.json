@@ -11,6 +11,8 @@
     "test": "tsx --test test/home_api.test.ts test/discovery_api.test.ts test/favorites_api.test.ts",
     "test:queue-information": "tsx --test test/queue_information_api.test.ts",
     "test:queue-submission": "tsx --test test/queue_submission_api.test.ts",
+    "test:queue-staff": "tsx --test test/queue_staff_api.test.ts",
+    "test:queue-approval": "tsx --test test/queue_approval_api.test.ts",
     "test:queue-integrity": "tsx --test test/queue_migration_integrity.test.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

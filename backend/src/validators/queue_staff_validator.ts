@@ -1,0 +1,12 @@
+import * as z from "zod";
+
+export const queueStaffEntryParamsSchema = z.object({
+  branchId: z.string().uuid(),
+  entryId: z.string().uuid(),
+});
+
+export const declineQueueEntryBodySchema = z
+  .object({
+    reason: z.string().trim().min(1).max(500).optional(),
+  })
+  .strict();
