@@ -4,9 +4,12 @@ export const queueEntryParamsSchema = z.object({
   branchId: z.string().uuid(),
 });
 
-export const cancelCustomerQueueEntryParamsSchema = z.object({
+export const customerQueueEntryParamsSchema = z.object({
   entryId: z.string().uuid(),
 });
+
+export const cancelCustomerQueueEntryParamsSchema =
+  customerQueueEntryParamsSchema;
 
 export const cancelQueueEntryBodySchema = z
   .object({

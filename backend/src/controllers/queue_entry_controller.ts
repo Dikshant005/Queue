@@ -1,10 +1,16 @@
 import type { Request, Response } from "express";
 import type { ZodType } from "zod";
+import {
+  getCustomerQueueEntryDetail,
+  listCustomerActiveQueueEntries,
+  listCustomerQueueHistory,
+} from "../services/customer_queue_query_service.js";
 import { submitCustomerQueueEntry } from "../services/queue_entry_service.js";
 import { cancelCustomerQueueEntry } from "../services/queue_cancellation_service.js";
+import { paginationQuerySchema } from "../validators/discovery_validator.js";
 import {
-  cancelCustomerQueueEntryParamsSchema,
   cancelQueueEntryBodySchema,
+  customerQueueEntryParamsSchema,
   queueEntryParamsSchema,
   submitQueueEntryBodySchema,
 } from "../validators/queue_entry_validator.js";
@@ -110,7 +116,7 @@ export const cancelQueueEntry = async (req: Request, res: Response) => {
     return res.status(401).json({ status: "UNAUTHORIZED" });
   }
 
-  const params = parse(cancelCustomerQueueEntryParamsSchema, req.params, res);
+  const params = parse(customerQueueEntryParamsSchema, req.params, res);
   if (!params) return;
 
   const body = parse(cancelQueueEntryBodySchema, req.body ?? {}, res);
@@ -128,4 +134,41 @@ export const cancelQueueEntry = async (req: Request, res: Response) => {
   return res
     .status(cancelStatusCodes[result.status])
     .json({ status: result.status });
+};
+
+export const getMyActiveQueueEntries = async (req: Request, res: Response) => {
+  if (!req.userId) {
+    return res.status(401).json({ status: "UNAUTHORIZED" });
+  }
+
+  const data = await listCustomerActiveQueueEntries(req.userId);
+  return res.status(200).json({ data });
+};
+
+export const getMyQueueEntry = async (req: Request, res: Response) => {
+  if (!req.userId) {
+    return res.status(401).json({ status: "UNAUTHORIZED" });
+  }
+
+  const params = parse(customerQueueEntryParamsSchema, req.params, res);
+  if (!params) return;
+
+  const entry = await getCustomerQueueEntryDetail(req.userId, params.entryId);
+  if (!entry) {
+    return res.status(404).json({ status: "ENTRY_NOT_FOUND" });
+  }
+
+  return res.status(200).json({ data: entry });
+};
+
+export const getMyQueueHistory = async (req: Request, res: Response) => {
+  if (!req.userId) {
+    return res.status(401).json({ status: "UNAUTHORIZED" });
+  }
+
+  const query = parse(paginationQuerySchema, req.query, res);
+  if (!query) return;
+
+  const history = await listCustomerQueueHistory(req.userId, query);
+  return res.status(200).json({ data: history });
 };

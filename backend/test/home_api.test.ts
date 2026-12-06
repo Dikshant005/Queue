@@ -511,10 +511,12 @@ test("active queue and upcoming appointment are scoped to the authenticated cust
   );
   const firstQueue = (await firstQueueResponse.json()).data;
   const secondQueue = (await secondQueueResponse.json()).data;
-  assert.equal(firstQueue.tokenDisplay, fixtureTokenDisplays.first);
-  assert.equal(secondQueue.tokenDisplay, fixtureTokenDisplays.second);
-  assert.notEqual(firstQueue.id, secondQueue.id);
-  assert.equal((await emptyQueueResponse.json()).data, null);
+  assert.equal(firstQueue.items.length, 1);
+  assert.equal(secondQueue.items.length, 1);
+  assert.equal(firstQueue.items[0].token.tokenDisplay, fixtureTokenDisplays.first);
+  assert.equal(secondQueue.items[0].token.tokenDisplay, fixtureTokenDisplays.second);
+  assert.notEqual(firstQueue.items[0].id, secondQueue.items[0].id);
+  assert.deepEqual((await emptyQueueResponse.json()).data, { items: [] });
 
   const firstAppointmentResponse = await get(
     "/api/v1/appointments/me/upcoming",
@@ -575,8 +577,7 @@ test("development test OTP bypasses SMS and remains backend-verified", async () 
     select: { id: true },
   });
   const sendResponse = await fetch(
-    `${baseUrl}/api/v1/auth/${
-      existingTestUser ? "login" : "signup"
+    `${baseUrl}/api/v1/auth/${existingTestUser ? "login" : "signup"
     }/otp/send`,
     {
       method: "POST",
@@ -585,9 +586,9 @@ test("development test OTP bypasses SMS and remains backend-verified", async () 
         existingTestUser
           ? { phone: DEVELOPMENT_OTP_TEST_PHONE }
           : {
-              fullName: "Local Test",
-              phone: DEVELOPMENT_OTP_TEST_PHONE,
-            },
+            fullName: "Local Test",
+            phone: DEVELOPMENT_OTP_TEST_PHONE,
+          },
       ),
     },
   );

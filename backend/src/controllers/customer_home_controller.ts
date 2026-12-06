@@ -1,7 +1,6 @@
 import type { Request, Response } from "express";
 import type { ZodType } from "zod";
 import {
-  getActiveQueueForCustomer,
   getCustomerHomeDashboard,
   getUpcomingAppointmentForCustomer,
   listActiveCategories,
@@ -73,14 +72,6 @@ export const getNearbyBusinesses = async (
 
   const nearbyBusinesses = await listNearbyBusinesses(query);
   return res.status(200).json({ data: nearbyBusinesses });
-};
-
-export const getActiveQueue = async (req: Request, res: Response) => {
-  const userId = requireCustomerId(req, res);
-  if (!userId) return;
-
-  const activeQueue = await getActiveQueueForCustomer(userId);
-  return res.status(200).json({ data: activeQueue });
 };
 
 export const getUpcomingAppointment = async (

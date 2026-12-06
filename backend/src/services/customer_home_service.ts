@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma.js";
+import { getPrimaryCustomerActiveQueueEntry } from "./customer_queue_query_service.js";
 import type {
   HomeQuery,
   NearbyBusinessesQuery,
@@ -249,54 +250,7 @@ export const listNearbyBusinesses = async (
 };
 
 export const getActiveQueueForCustomer = async (userId: string) => {
-  const now = new Date();
-  return prisma.queueToken.findFirst({
-    where: {
-      userId,
-      status: "waiting",
-      queueSession: {
-        is: {
-          status: "open",
-          startsAt: { lte: now },
-          endsAt: { gt: now },
-        },
-      },
-    },
-    orderBy: { joinedAt: "asc" },
-    select: {
-      id: true,
-      tokenNumber: true,
-      tokenLetter: true,
-      tokenDisplay: true,
-      status: true,
-      joinedAt: true,
-      queueSession: {
-        select: {
-          id: true,
-          startsAt: true,
-          endsAt: true,
-          currentTokenNumber: true,
-          lastTokenNumber: true,
-          branchService: {
-            select: {
-              service: { select: { id: true, name: true } },
-              branch: {
-                select: {
-                  id: true,
-                  name: true,
-                  address: true,
-                  city: true,
-                  business: {
-                    select: { id: true, name: true, logo: true },
-                  },
-                },
-              },
-            },
-          },
-        },
-      },
-    },
-  });
+  return getPrimaryCustomerActiveQueueEntry(userId);
 };
 
 export const getUpcomingAppointmentForCustomer = async (

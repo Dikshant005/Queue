@@ -1276,11 +1276,12 @@ test("queue operator issues one visit token and retries return the same token", 
   const activeToken = await get("/api/v1/queues/me/active", customerId);
   assert.equal(activeToken.status, 200);
   const activeData = (await activeToken.json()).data;
-  assert.equal(activeData.tokenDisplay, "A1");
-  assert.equal(activeData.queueSession.branchService, null);
+  assert.equal(activeData.items.length, 1);
+  assert.equal(activeData.items[0].id, entryId);
+  assert.equal(activeData.items[0].token.tokenDisplay, "A1");
   const anotherCustomer = await createUser("not-token-customer");
   const privateToken = await get("/api/v1/queues/me/active", anotherCustomer);
-  assert.equal((await privateToken.json()).data, null);
+  assert.deepEqual((await privateToken.json()).data, { items: [] });
 
   const publicQueue = await get(
     `/api/v1/branches/${tokenIssuance.branchId}/queue`,
