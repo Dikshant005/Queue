@@ -4,13 +4,40 @@ import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../constant/text_constants.dart';
 import '../providers/home_nav_provider.dart';
+import '../providers/home_provider.dart';
 
 class UpcomingAppointmentCard extends ConsumerWidget {
   const UpcomingAppointmentCard({super.key});
 
+  String _formatDateTime(DateTime? dt) {
+    if (dt == null) return '';
+    final local = dt.toLocal();
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
+    final min = local.minute.toString().padLeft(2, '0');
+    final period = local.hour >= 12 ? 'PM' : 'AM';
+    return '${local.day} ${months[local.month - 1]} • $hour12:$min $period';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // TODO: Fetch user's scheduled appointments from appointment booking service
+    final appointment =
+        ref.watch(homeControllerProvider).dashboard?.upcomingAppointment;
+    if (appointment == null) {
+      return const SizedBox.shrink();
+    }
+
+    final serviceLabel = appointment.services.isNotEmpty
+        ? appointment.services.first.name
+        : appointment.businessName;
+    final dateLabel = _formatDateTime(appointment.scheduledStart);
+    final summaryLine = dateLabel.isNotEmpty
+        ? '$dateLabel | $serviceLabel'
+        : '${appointment.businessName} | $serviceLabel';
+
     return InkWell(
       onTap: () {
         ref.read(homeNavProvider.notifier).selectTab(HomeNavTab.activity);
@@ -60,12 +87,12 @@ class UpcomingAppointmentCard extends ConsumerWidget {
             const SizedBox(width: DimenConstants.spacingMedium),
 
             // Appointment Info Column
-            const Expanded(
+            Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
+                  const Text(
                     TextConstants.upcomingAppointment,
                     style: TextStyle(
                       fontSize: DimenConstants.fontSizeBody,
@@ -73,10 +100,10 @@ class UpcomingAppointmentCard extends ConsumerWidget {
                       color: ColorConstants.textHeadline,
                     ),
                   ),
-                  SizedBox(height: 3),
+                  const SizedBox(height: 3),
                   Text(
-                    TextConstants.sampleAppointmentDetail,
-                    style: TextStyle(
+                    summaryLine,
+                    style: const TextStyle(
                       fontSize: DimenConstants.fontSizeSmall,
                       fontWeight: FontWeight.w400,
                       color: ColorConstants.textBody,

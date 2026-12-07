@@ -1,15 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../constant/text_constants.dart';
 import '../../queue_tracker_screen/queue_tracker_screen.dart';
+import '../providers/home_provider.dart';
 
-class ActiveTokenCard extends StatelessWidget {
+class ActiveTokenCard extends ConsumerWidget {
   const ActiveTokenCard({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    // TODO: Connect to WebSocket / polling service to stream live queue updates
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activeQueue = ref.watch(homeControllerProvider).dashboard?.activeQueue;
+    if (activeQueue == null) {
+      return const SizedBox.shrink();
+    }
+
+    final tokenLabel = activeQueue.tokenDisplay ?? activeQueue.status;
+
     return InkWell(
       onTap: () {
         Navigator.of(context).push(
@@ -17,7 +25,6 @@ class ActiveTokenCard extends StatelessWidget {
             builder: (_) => const QueueTrackerScreen(),
           ),
         );
-        // TODO: Pass active tokenId when connected to backend API
       },
       borderRadius: BorderRadius.circular(DimenConstants.radiusLarge),
       child: Container(
@@ -51,7 +58,8 @@ class ActiveTokenCard extends StatelessWidget {
               height: 48,
               decoration: BoxDecoration(
                 color: ColorConstants.primaryBlue,
-                borderRadius: BorderRadius.circular(DimenConstants.radiusMedium - 2),
+                borderRadius:
+                    BorderRadius.circular(DimenConstants.radiusMedium - 2),
                 boxShadow: [
                   BoxShadow(
                     color: ColorConstants.primaryBlue.withValues(alpha: 0.5),
@@ -70,62 +78,55 @@ class ActiveTokenCard extends StatelessWidget {
             const SizedBox(width: DimenConstants.spacingMedium),
 
             // Token Info Column
-            const Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  TextConstants.yourActiveToken,
-                  style: TextStyle(
-                    fontSize: DimenConstants.fontSizeSmall - 1,
-                    fontWeight: FontWeight.w500,
-                    color: ColorConstants.textLight,
-                    letterSpacing: 0.2,
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    TextConstants.yourActiveToken,
+                    style: TextStyle(
+                      fontSize: DimenConstants.fontSizeSmall - 1,
+                      fontWeight: FontWeight.w500,
+                      color: ColorConstants.textLight,
+                      letterSpacing: 0.2,
+                    ),
                   ),
-                ),
-                SizedBox(height: 2),
-                Text(
-                  TextConstants.activeTokenNumber,
-                  style: TextStyle(
-                    fontSize: DimenConstants.fontSizeTokenNumber,
-                    fontWeight: FontWeight.w900,
-                    color: ColorConstants.textWhite,
-                    letterSpacing: 0.8,
+                  const SizedBox(height: 2),
+                  Text(
+                    tokenLabel,
+                    style: const TextStyle(
+                      fontSize: DimenConstants.fontSizeTokenNumber,
+                      fontWeight: FontWeight.w900,
+                      color: ColorConstants.textWhite,
+                      letterSpacing: 0.8,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
 
-            const Spacer(),
+            const SizedBox(width: DimenConstants.spacingSmall),
 
-            // Estimated Wait Column
-            const Column(
+            // Business & Status Column (never invents wait time estimates)
+            Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.schedule_rounded,
-                      size: 15,
-                      color: ColorConstants.textWhite,
-                    ),
-                    SizedBox(width: DimenConstants.spacingExtraSmall),
-                    Text(
-                      '${TextConstants.approxPrefix}${TextConstants.activeTokenWaitTime}',
-                      style: TextStyle(
-                        fontSize: DimenConstants.fontSizeSubtitle,
-                        fontWeight: FontWeight.w800,
-                        color: ColorConstants.textWhite,
-                      ),
-                    ),
-                  ],
-                ),
-                SizedBox(height: 2),
                 Text(
-                  TextConstants.estimatedWaitLabel,
-                  style: TextStyle(
+                  activeQueue.status.replaceAll('_', ' '),
+                  style: const TextStyle(
+                    fontSize: DimenConstants.fontSizeSmall,
+                    fontWeight: FontWeight.w800,
+                    color: ColorConstants.textWhite,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  activeQueue.businessName,
+                  style: const TextStyle(
                     fontSize: DimenConstants.fontSizeMicro + 1,
                     fontWeight: FontWeight.w400,
                     color: ColorConstants.textLight,

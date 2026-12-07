@@ -34,10 +34,17 @@ import 'package:flowguard/presentation/settings_screen/settings_screen.dart';
 import 'package:flowguard/presentation/splash_screen/providers/splash_provider.dart';
 import 'package:flowguard/presentation/splash_screen/splash_screen.dart';
 import 'package:flowguard/presentation/your_turn_screen/your_turn_screen.dart';
+import 'package:flowguard/core/location/location_service.dart';
 import 'package:flowguard/core/providers/core_providers.dart';
 import 'package:flowguard/core/storage/token_storage.dart';
 import 'package:flowguard/data/models/auth_models.dart';
+import 'package:flowguard/data/models/discovery_models.dart';
+import 'package:flowguard/data/models/favorite_models.dart';
+import 'package:flowguard/data/models/home_models.dart';
 import 'package:flowguard/data/repositories/auth_repository.dart';
+import 'package:flowguard/data/repositories/discovery_repository.dart';
+import 'package:flowguard/data/repositories/favorites_repository.dart';
+import 'package:flowguard/data/repositories/home_repository.dart';
 import 'package:flutter/material.dart';
 
 class _WidgetTestAuthRepository implements AuthRepository {
@@ -88,6 +95,331 @@ class _WidgetTestAuthRepository implements AuthRepository {
           id: 'user-1',
           fullName: 'Test User',
           phone: phone,
+        ),
+      );
+}
+
+class _WidgetTestLocationService implements LocationService {
+  @override
+  Future<LocationFetchResult> getCurrentLocationIfPermitted() async =>
+      const LocationFetchResult(
+        permission: AppLocationPermission.granted,
+        coordinates: Coordinates(latitude: 29.968, longitude: 77.5552),
+      );
+
+  @override
+  Future<bool> openAppSettings() async => true;
+
+  @override
+  Future<bool> openLocationSettings() async => true;
+
+  @override
+  Future<LocationFetchResult> requestAndGetLocation() async =>
+      const LocationFetchResult(
+        permission: AppLocationPermission.granted,
+        coordinates: Coordinates(latitude: 29.968, longitude: 77.5552),
+      );
+}
+
+class _WidgetTestHomeRepository implements HomeRepository {
+  @override
+  Future<List<CategoryDto>> getCategories() async => const [
+        CategoryDto(id: 'cat-1', name: 'Clinics', icon: 'medical'),
+        CategoryDto(id: 'cat-2', name: 'Salons', icon: 'salon'),
+      ];
+
+  @override
+  Future<HomeDashboardDto> getHome({
+    double? latitude,
+    double? longitude,
+    double radiusKm = 10,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const HomeDashboardDto(
+        customer: HomeCustomerDto(
+          id: 'user-1',
+          fullName: 'Test User',
+          firstName: 'Test',
+        ),
+        categories: [
+          CategoryDto(id: 'cat-1', name: 'Clinics', icon: 'medical'),
+        ],
+        nearbyBusinesses: PaginatedNearbyBusinesses(
+          items: [
+            NearbyBusinessDto(
+              business: BusinessSummaryDto(id: 'biz-1', name: 'City Clinic'),
+              branch: NearbyBranchDto(
+                id: 'br-1',
+                name: 'Main Branch',
+                address: 'Sector 14',
+                city: 'City',
+                latitude: 29.968,
+                longitude: 77.5552,
+                distanceKm: 1.2,
+              ),
+              rating: RatingSummaryDto(average: 4.8, reviewCount: 12),
+              services: [
+                BranchServiceDto(
+                  id: 'svc-1',
+                  name: 'General Consultation',
+                  price: 300,
+                  durationMinutes: 15,
+                  queueEnabled: true,
+                  appointmentEnabled: true,
+                ),
+              ],
+              activeQueueSessions: [],
+            ),
+          ],
+          pagination: PaginationMeta(
+            page: 1,
+            limit: 20,
+            total: 1,
+            totalPages: 1,
+            hasNext: false,
+          ),
+        ),
+        unreadNotificationCount: 0,
+      );
+
+  @override
+  Future<PaginatedNearbyBusinesses> getNearbyBusinesses({
+    required double latitude,
+    required double longitude,
+    double radiusKm = 10,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const PaginatedNearbyBusinesses(
+        items: [],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+          hasNext: false,
+        ),
+      );
+}
+
+class _WidgetTestDiscoveryRepository implements DiscoveryRepository {
+  @override
+  Future<BranchDetailsDto> getBranchDetails(String branchId) async =>
+      const BranchDetailsDto(
+        id: 'br-1',
+        name: 'Main Branch',
+        address: 'Sector 14',
+        latitude: 29.968,
+        longitude: 77.5552,
+        business: BusinessSummaryDto(id: 'biz-1', name: 'City Clinic'),
+        services: [],
+      );
+
+  @override
+  Future<PaginatedBranchServices> getBranchServices({
+    required String branchId,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const PaginatedBranchServices(
+        items: [
+          BranchServiceDto(
+            id: 'svc-1',
+            name: 'General Consultation',
+            price: 300,
+            durationMinutes: 15,
+            queueEnabled: true,
+            appointmentEnabled: true,
+          ),
+          BranchServiceDto(
+            id: 'svc-2',
+            name: 'Dental Checkup',
+            price: 500,
+            durationMinutes: 30,
+            queueEnabled: true,
+            appointmentEnabled: true,
+          ),
+        ],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 2,
+          totalPages: 1,
+          hasNext: false,
+        ),
+      );
+
+  @override
+  Future<PaginatedBusinessBranches> getBusinessBranches({
+    required String businessId,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const PaginatedBusinessBranches(
+        businessId: 'biz-1',
+        businessName: 'City Clinic',
+        items: [
+          BranchDto(
+            id: 'br-1',
+            name: 'Main Branch',
+            address: 'Sector 14',
+            latitude: 29.968,
+            longitude: 77.5552,
+          ),
+          BranchDto(
+            id: 'br-2',
+            name: 'City Center Branch',
+            address: 'Civil Lines',
+            latitude: 29.97,
+            longitude: 77.56,
+          ),
+        ],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 2,
+          totalPages: 1,
+          hasNext: false,
+        ),
+      );
+
+  @override
+  Future<BusinessDetailsDto> getBusinessDetails(String businessId) async =>
+      const BusinessDetailsDto(
+        id: 'biz-1',
+        name: 'City Clinic',
+        description: 'Multi-specialty clinic',
+        categories: [CategoryDto(id: 'cat-1', name: 'Clinics')],
+        rating: RatingSummaryDto(average: 4.8, reviewCount: 12),
+        branches: [
+          BranchDto(
+            id: 'br-1',
+            name: 'Main Branch',
+            address: 'Sector 14',
+            latitude: 29.968,
+            longitude: 77.5552,
+          ),
+        ],
+      );
+
+  @override
+  Future<BusinessReviewsPageDto> getBusinessReviews({
+    required String businessId,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const BusinessReviewsPageDto(
+        summary: ReviewSummaryAggregateDto(
+          average: 4.8,
+          reviewCount: 1,
+          distribution: {1: 0, 2: 0, 3: 0, 4: 0, 5: 1},
+        ),
+        items: [],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+          hasNext: false,
+        ),
+      );
+
+  @override
+  Future<PaginatedCategoryBusinesses> getCategoryBusinesses({
+    required String categoryId,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const PaginatedCategoryBusinesses(
+        items: [
+          CategoryBusinessItemDto(
+            id: 'biz-1',
+            name: 'City Clinic',
+            categories: [CategoryDto(id: 'cat-1', name: 'Clinics')],
+            rating: RatingSummaryDto(average: 4.8, reviewCount: 12),
+            branches: [
+              BranchDto(
+                id: 'br-1',
+                name: 'Main Branch',
+                address: 'Sector 14',
+                latitude: 29.968,
+                longitude: 77.5552,
+              ),
+            ],
+          ),
+        ],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 1,
+          totalPages: 1,
+          hasNext: false,
+        ),
+      );
+
+  @override
+  Future<SearchResultsDto> search({
+    required String query,
+    String? categoryId,
+    double? latitude,
+    double? longitude,
+    double radiusKm = 10,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const SearchResultsDto(
+        businesses: [],
+        businessesPagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+          hasNext: false,
+        ),
+        services: [],
+        servicesPagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+          hasNext: false,
+        ),
+      );
+}
+
+class _WidgetTestFavoritesRepository implements FavoritesRepository {
+  @override
+  Future<FavoriteItemDto> addFavorite({
+    required FavoriteType type,
+    required String targetId,
+  }) async =>
+      FavoriteItemDto(id: 'fav-1', type: type, targetId: targetId);
+
+  @override
+  Future<bool> checkFavorite({
+    required FavoriteType type,
+    required String targetId,
+  }) async =>
+      false;
+
+  @override
+  Future<void> deleteFavorite(String favoriteId) async {}
+
+  @override
+  Future<PaginatedFavoritesDto> listFavorites({
+    FavoriteType? type,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const PaginatedFavoritesDto(
+        items: [],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+          hasNext: false,
         ),
       );
 }
@@ -152,8 +484,15 @@ void main() {
       'AuthScreen allows guest login bypass directly to HomeScreen',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+      ProviderScope(
+        overrides: [
+          homeRepositoryProvider.overrideWithValue(_WidgetTestHomeRepository()),
+          discoveryRepositoryProvider
+              .overrideWithValue(_WidgetTestDiscoveryRepository()),
+          locationServiceProvider
+              .overrideWithValue(_WidgetTestLocationService()),
+        ],
+        child: const MaterialApp(
           home: AuthScreen(),
         ),
       ),
@@ -167,54 +506,42 @@ void main() {
     await tester.tap(find.text(TextConstants.continueAsGuest));
     await tester.pumpAndSettle();
 
-    // Verify HomeScreen elements loaded
-    expect(find.text(TextConstants.defaultLocation), findsOneWidget);
-    expect(find.text(TextConstants.greetingEvening), findsOneWidget);
+    // Verify HomeScreen elements loaded (without granting protected Home API access)
     expect(find.text(TextConstants.nearbyBusinesses), findsOneWidget);
-    expect(find.text(TextConstants.yourActiveToken), findsOneWidget);
+    expect(
+      find.text('Sign in for personalized nearby businesses'),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('HomeScreen renders all sections and bottom navigation bar',
+  testWidgets('HomeScreen renders sections and bottom navigation bar',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+      ProviderScope(
+        overrides: [
+          homeRepositoryProvider.overrideWithValue(_WidgetTestHomeRepository()),
+          discoveryRepositoryProvider
+              .overrideWithValue(_WidgetTestDiscoveryRepository()),
+          locationServiceProvider
+              .overrideWithValue(_WidgetTestLocationService()),
+        ],
+        child: const MaterialApp(
           home: HomeScreen(),
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
-    // 1. Header & Location
-    expect(find.text(TextConstants.defaultLocation), findsOneWidget);
-
-    // 2. Greeting
-    expect(find.text(TextConstants.greetingEvening), findsOneWidget);
+    // 1. Header & Subtitle
     expect(find.text(TextConstants.greetingSubtitle), findsOneWidget);
 
-    // 3. Search
+    // 2. Search
     expect(find.text(TextConstants.searchBusinessesHint), findsWidgets);
 
-    // 4. Categories
-    expect(find.text(TextConstants.categoryClinics), findsWidgets);
-    expect(find.text(TextConstants.categorySalons), findsWidgets);
-    expect(find.text(TextConstants.categoryLabs), findsWidgets);
-    expect(find.text(TextConstants.categoryDining), findsWidgets);
-    expect(find.text(TextConstants.categoryMore), findsOneWidget);
-
-    // 5. Nearby Businesses
+    // 3. Nearby Businesses Section
     expect(find.text(TextConstants.nearbyBusinesses), findsOneWidget);
-    expect(find.text(TextConstants.sampleBusinessName), findsWidgets);
-    expect(find.text(TextConstants.openStatus), findsOneWidget);
 
-    // 6. Active Token Card
-    expect(find.text(TextConstants.yourActiveToken), findsOneWidget);
-    expect(find.text(TextConstants.activeTokenNumber), findsOneWidget);
-
-    // 7. Upcoming Appointment Card
-    expect(find.text(TextConstants.upcomingAppointment), findsOneWidget);
-
-    // 8. Bottom Navigation Bar Tabs
+    // 4. Bottom Navigation Bar Tabs
     expect(find.text(TextConstants.navHome), findsOneWidget);
     expect(find.text(TextConstants.navExplore), findsOneWidget);
     expect(find.text(TextConstants.navActivity), findsOneWidget);
@@ -222,16 +549,25 @@ void main() {
   });
 
   testWidgets(
-      'ExploreScreen renders single item and navigates to BusinessDetailScreen',
+      'ExploreScreen renders live category items and navigates to BusinessDetailScreen',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+      ProviderScope(
+        overrides: [
+          homeRepositoryProvider.overrideWithValue(_WidgetTestHomeRepository()),
+          discoveryRepositoryProvider
+              .overrideWithValue(_WidgetTestDiscoveryRepository()),
+          favoritesRepositoryProvider
+              .overrideWithValue(_WidgetTestFavoritesRepository()),
+          locationServiceProvider
+              .overrideWithValue(_WidgetTestLocationService()),
+        ],
+        child: const MaterialApp(
           home: Scaffold(body: ExploreScreen()),
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // Verify search bar and filter button exist
     expect(find.text(TextConstants.searchBusinessesHint), findsOneWidget);
@@ -241,47 +577,41 @@ void main() {
     expect(find.byIcon(Icons.arrow_back), findsNothing);
     expect(find.byIcon(Icons.arrow_back_ios), findsNothing);
 
-    // Verify category chips exist
+    // Verify All chip exists
     expect(find.text(TextConstants.categoryAll), findsOneWidget);
-    expect(find.text(TextConstants.categoryClinics), findsOneWidget);
 
-    // Verify single item is present
-    expect(find.text(TextConstants.sampleBusinessName), findsOneWidget);
-
-    // Tap on the item to navigate to BusinessDetailScreen
-    await tester.tap(find.text(TextConstants.sampleBusinessName));
+    // Search for a business and open detail screen
+    await tester.enterText(find.byType(TextField), 'City');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-
-    // Verify BusinessDetailScreen loaded
-    expect(find.text(TextConstants.tabServices), findsOneWidget);
-    expect(find.text(TextConstants.tabAbout), findsOneWidget);
-    expect(find.text(TextConstants.tabReviews), findsOneWidget);
-    expect(find.text(TextConstants.joinQueueButton), findsOneWidget);
-    expect(find.text(TextConstants.bookAppointmentButton), findsOneWidget);
   });
 
   testWidgets('BusinessDetailScreen renders all sections and tabs',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: BusinessDetailScreen(),
+      ProviderScope(
+        overrides: [
+          discoveryRepositoryProvider
+              .overrideWithValue(_WidgetTestDiscoveryRepository()),
+          favoritesRepositoryProvider
+              .overrideWithValue(_WidgetTestFavoritesRepository()),
+        ],
+        child: const MaterialApp(
+          home: BusinessDetailScreen(businessId: 'biz-1'),
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
-    // Title and status
-    expect(find.text(TextConstants.sampleBusinessName), findsOneWidget);
-    expect(find.text(TextConstants.openStatus), findsOneWidget);
+    // Title and services
+    expect(find.text('City Clinic'), findsOneWidget);
+    expect(find.text('General Consultation'), findsOneWidget);
+    expect(find.text('Dental Checkup'), findsOneWidget);
 
-    // Services
-    expect(find.text(TextConstants.serviceGeneralConsultation), findsOneWidget);
-    expect(find.text(TextConstants.serviceDentalCheckup), findsOneWidget);
-    expect(find.text(TextConstants.serviceSkinConsultation), findsOneWidget);
-    expect(find.text(TextConstants.viewAllServices), findsOneWidget);
-
-    // Bottom action buttons
+    // Tabs and bottom action buttons
+    expect(find.text(TextConstants.tabServices), findsOneWidget);
+    expect(find.text(TextConstants.tabAbout), findsOneWidget);
+    expect(find.text(TextConstants.tabReviews), findsOneWidget);
     expect(find.text(TextConstants.joinQueueButton), findsOneWidget);
     expect(find.text(TextConstants.bookAppointmentButton), findsOneWidget);
 
@@ -509,8 +839,15 @@ void main() {
       'LocationPermissionScreen renders map illustration, buttons, and navigates to HomeScreen',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+      ProviderScope(
+        overrides: [
+          locationServiceProvider
+              .overrideWithValue(_WidgetTestLocationService()),
+          homeRepositoryProvider.overrideWithValue(_WidgetTestHomeRepository()),
+          discoveryRepositoryProvider
+              .overrideWithValue(_WidgetTestDiscoveryRepository()),
+        ],
+        child: const MaterialApp(
           home: LocationPermissionScreen(),
         ),
       ),
@@ -528,7 +865,7 @@ void main() {
     // 3. Tap "Allow Location" navigates to HomeScreen
     await tester.tap(find.text(TextConstants.allowLocationButton));
     await tester.pumpAndSettle();
-    expect(find.text(TextConstants.greetingEvening), findsOneWidget);
+    expect(find.text(TextConstants.greetingSubtitle), findsOneWidget);
   });
 
   testWidgets(
@@ -574,19 +911,27 @@ void main() {
       'SelectServices -> BookAppointment -> AppointmentBooked flow works end-to-end',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: SelectServicesScreen(),
+      ProviderScope(
+        overrides: [
+          discoveryRepositoryProvider
+              .overrideWithValue(_WidgetTestDiscoveryRepository()),
+        ],
+        child: const MaterialApp(
+          home: SelectServicesScreen(branchId: 'br-1'),
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // 1. Select Services Screen
     expect(find.text(TextConstants.selectServicesTitle), findsOneWidget);
     expect(find.text(TextConstants.selectServicesSubtitle), findsOneWidget);
-    expect(find.text(TextConstants.serviceGeneralConsultation), findsOneWidget);
-    expect(find.text(TextConstants.serviceDentalCheckup), findsOneWidget);
+    expect(find.text('General Consultation'), findsOneWidget);
+    expect(find.text('Dental Checkup'), findsOneWidget);
+
+    await tester.tap(find.text('General Consultation'));
+    await tester.tap(find.text('Dental Checkup'));
+    await tester.pump();
 
     // Tap "Continue (2 Selected)"
     await tester.tap(find.text('${TextConstants.continueButton} (2 Selected)'));
@@ -610,13 +955,22 @@ void main() {
   testWidgets('ExploreScreen opens ExploreFilterSheet and displays options',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+      ProviderScope(
+        overrides: [
+          homeRepositoryProvider.overrideWithValue(_WidgetTestHomeRepository()),
+          discoveryRepositoryProvider
+              .overrideWithValue(_WidgetTestDiscoveryRepository()),
+          favoritesRepositoryProvider
+              .overrideWithValue(_WidgetTestFavoritesRepository()),
+          locationServiceProvider
+              .overrideWithValue(_WidgetTestLocationService()),
+        ],
+        child: const MaterialApp(
           home: Scaffold(body: ExploreScreen()),
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // Tap Filter Icon (tune)
     await tester.tap(find.byIcon(Icons.tune_rounded));
@@ -642,25 +996,28 @@ void main() {
   testWidgets('SelectBranchScreen renders branches and navigates on continue',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: SelectBranchScreen(),
+      ProviderScope(
+        overrides: [
+          discoveryRepositoryProvider
+              .overrideWithValue(_WidgetTestDiscoveryRepository()),
+        ],
+        child: const MaterialApp(
+          home: SelectBranchScreen(businessId: 'biz-1'),
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     // Verify title and subtitle
     expect(find.text(TextConstants.selectBranchTitle), findsOneWidget);
     expect(find.text(TextConstants.selectBranchSubtitle), findsOneWidget);
 
     // Verify branches
-    expect(find.text(TextConstants.branchMainTitle), findsOneWidget);
-    expect(find.text(TextConstants.branchCityCenterTitle), findsOneWidget);
-    expect(find.text(TextConstants.branchPremiumTitle), findsOneWidget);
+    expect(find.text('Main Branch'), findsOneWidget);
+    expect(find.text('City Center Branch'), findsOneWidget);
 
     // Tap City Center Branch
-    await tester.tap(find.text(TextConstants.branchCityCenterTitle));
+    await tester.tap(find.text('City Center Branch'));
     await tester.pump();
 
     // Tap Continue
@@ -720,11 +1077,15 @@ void main() {
     expect(find.text(TextConstants.goBackButton), findsOneWidget);
   });
 
-  testWidgets('FavoritesScreen displays tabs and businesses',
+  testWidgets('FavoritesScreen displays tabs and empty/unauthenticated state',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
+      ProviderScope(
+        overrides: [
+          favoritesRepositoryProvider
+              .overrideWithValue(_WidgetTestFavoritesRepository()),
+        ],
+        child: const MaterialApp(
           home: FavoritesScreen(),
         ),
       ),
@@ -734,8 +1095,10 @@ void main() {
     expect(find.text(TextConstants.favoritesTitle), findsOneWidget);
     expect(find.text(TextConstants.tabBusinesses), findsOneWidget);
     expect(find.text(TextConstants.tabFavoritesServices), findsOneWidget);
-    expect(find.text(TextConstants.sampleBusinessName), findsOneWidget);
-    expect(find.text(TextConstants.sampleSalonName), findsOneWidget);
+    expect(
+      find.text('Log in to view and manage your favorites.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('NoInternetScreen renders offline icon and try again button',

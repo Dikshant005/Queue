@@ -1,6 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/repositories/auth_repository.dart';
+import '../../data/repositories/discovery_repository.dart';
+import '../../data/repositories/favorites_repository.dart';
+import '../../data/repositories/home_repository.dart';
 import '../../presentation/auth_screens/providers/auth_provider.dart';
+import '../location/location_service.dart';
 import '../network/dio_client.dart';
 import '../storage/local_preferences.dart';
 import '../storage/token_storage.dart';
@@ -13,6 +17,11 @@ final tokenStorageProvider = Provider<TokenStorage>(
 /// Non-sensitive local preferences provider.
 final localPreferencesProvider = Provider<LocalPreferences>(
   (ref) => LocalPreferences(),
+);
+
+/// Platform location service provider.
+final locationServiceProvider = Provider<LocationService>(
+  (ref) => const GeolocatorLocationService(),
 );
 
 /// Configured Dio HTTP client with single-flight Bearer refresh interceptor.
@@ -35,4 +44,22 @@ final authRepositoryProvider = Provider<AuthRepository>((ref) {
     refreshDio: client.refreshDio,
     tokenStorage: tokenStorage,
   );
+});
+
+/// Home dashboard & nearby discovery repository provider.
+final homeRepositoryProvider = Provider<HomeRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiHomeRepository(dio: client.dio);
+});
+
+/// Public discovery, business, branch, service, and review repository provider.
+final discoveryRepositoryProvider = Provider<DiscoveryRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiDiscoveryRepository(dio: client.dio);
+});
+
+/// Customer favorites repository provider.
+final favoritesRepositoryProvider = Provider<FavoritesRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiFavoritesRepository(dio: client.dio);
 });

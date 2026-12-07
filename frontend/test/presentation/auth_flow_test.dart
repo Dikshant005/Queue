@@ -1,9 +1,12 @@
 import 'package:flowguard/constant/text_constants.dart';
+import 'package:flowguard/core/location/location_service.dart';
 import 'package:flowguard/core/network/api_exception.dart';
 import 'package:flowguard/core/providers/core_providers.dart';
 import 'package:flowguard/core/storage/token_storage.dart';
 import 'package:flowguard/data/models/auth_models.dart';
+import 'package:flowguard/data/models/home_models.dart';
 import 'package:flowguard/data/repositories/auth_repository.dart';
+import 'package:flowguard/data/repositories/home_repository.dart';
 import 'package:flowguard/presentation/auth_screens/auth_screen.dart';
 import 'package:flowguard/presentation/auth_screens/otp_verification_screen/otp_verification_screen.dart';
 import 'package:flowguard/presentation/auth_screens/providers/auth_provider.dart';
@@ -96,6 +99,74 @@ class _FakeAuthRepository implements AuthRepository {
       ),
     );
   }
+}
+
+class _FakeLocationService implements LocationService {
+  @override
+  Future<LocationFetchResult> getCurrentLocationIfPermitted() async =>
+      const LocationFetchResult(permission: AppLocationPermission.denied);
+
+  @override
+  Future<bool> openAppSettings() async => true;
+
+  @override
+  Future<bool> openLocationSettings() async => true;
+
+  @override
+  Future<LocationFetchResult> requestAndGetLocation() async =>
+      const LocationFetchResult(permission: AppLocationPermission.denied);
+}
+
+class _FakeHomeRepository implements HomeRepository {
+  @override
+  Future<List<CategoryDto>> getCategories() async => const [];
+
+  @override
+  Future<HomeDashboardDto> getHome({
+    double? latitude,
+    double? longitude,
+    double radiusKm = 10,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const HomeDashboardDto(
+        customer: HomeCustomerDto(
+          id: 'u-1',
+          fullName: 'Restored User',
+          firstName: 'Restored',
+        ),
+        categories: [],
+        nearbyBusinesses: PaginatedNearbyBusinesses(
+          items: [],
+          pagination: PaginationMeta(
+            page: 1,
+            limit: 20,
+            total: 0,
+            totalPages: 0,
+            hasNext: false,
+          ),
+        ),
+        unreadNotificationCount: 0,
+      );
+
+  @override
+  Future<PaginatedNearbyBusinesses> getNearbyBusinesses({
+    required double latitude,
+    required double longitude,
+    double radiusKm = 10,
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const PaginatedNearbyBusinesses(
+        items: [],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+          hasNext: false,
+        ),
+      );
 }
 
 void main() {
@@ -241,6 +312,8 @@ void main() {
         ProviderScope(
           overrides: [
             authRepositoryProvider.overrideWithValue(fakeRepo),
+            homeRepositoryProvider.overrideWithValue(_FakeHomeRepository()),
+            locationServiceProvider.overrideWithValue(_FakeLocationService()),
             splashLoadingProvider.overrideWith((ref) async {
               return ref
                   .read(authControllerProvider.notifier)
@@ -263,6 +336,8 @@ void main() {
         ProviderScope(
           overrides: [
             authRepositoryProvider.overrideWithValue(fakeRepo),
+            homeRepositoryProvider.overrideWithValue(_FakeHomeRepository()),
+            locationServiceProvider.overrideWithValue(_FakeLocationService()),
             splashLoadingProvider.overrideWith((ref) async {
               return ref
                   .read(authControllerProvider.notifier)

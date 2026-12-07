@@ -6,11 +6,16 @@ import '../../../constant/text_constants.dart';
 import '../providers/business_detail_provider.dart';
 
 class DetailTabsBar extends ConsumerWidget {
-  const DetailTabsBar({super.key});
+  final String businessId;
+
+  const DetailTabsBar({
+    super.key,
+    required this.businessId,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final currentTab = ref.watch(businessDetailTabProvider);
+    final currentTab = ref.watch(businessDetailTabProvider(businessId));
 
     return Column(
       children: [
@@ -85,7 +90,9 @@ class DetailTabsBar extends ConsumerWidget {
     return Expanded(
       child: InkWell(
         onTap: () {
-          ref.read(businessDetailTabProvider.notifier).selectTab(tab);
+          ref
+              .read(businessDetailTabProvider(businessId).notifier)
+              .selectTab(tab);
         },
         child: Padding(
           padding: const EdgeInsets.symmetric(

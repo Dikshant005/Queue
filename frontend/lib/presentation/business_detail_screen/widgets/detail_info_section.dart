@@ -2,28 +2,34 @@ import 'package:flutter/material.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../constant/text_constants.dart';
+import '../../../data/models/discovery_models.dart';
 
 class DetailInfoSection extends StatelessWidget {
   final String title;
   final String rating;
   final String location;
   final String status;
+  final List<BranchDto> branches;
+  final String? selectedBranchId;
+  final ValueChanged<String>? onBranchSelected;
 
   const DetailInfoSection({
     super.key,
-    this.title = TextConstants.sampleBusinessName,
-    this.rating = TextConstants.sampleBusinessRating,
-    this.location = TextConstants.sampleBusinessDetailedLocation,
+    required this.title,
+    required this.rating,
+    required this.location,
     this.status = TextConstants.openStatus,
+    this.branches = const [],
+    this.selectedBranchId,
+    this.onBranchSelected,
   });
 
   @override
   Widget build(BuildContext context) {
-    // TODO: Fetch real-time operating hours, live queue length, and GPS distance from backend
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Name & Open Badge Row
+        // Name & Status Badge Row
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           crossAxisAlignment: CrossAxisAlignment.center,
@@ -106,6 +112,35 @@ class DetailInfoSection extends StatelessWidget {
             ),
           ],
         ),
+
+        if (branches.length > 1 && onBranchSelected != null) ...[
+          const SizedBox(height: DimenConstants.spacingMedium),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: branches.map((branch) {
+                final isSelected = branch.id == selectedBranchId;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(branch.name),
+                    selected: isSelected,
+                    onSelected: (_) => onBranchSelected!(branch.id),
+                    selectedColor: ColorConstants.lightBlueBackground,
+                    labelStyle: TextStyle(
+                      fontSize: 12,
+                      fontWeight:
+                          isSelected ? FontWeight.w700 : FontWeight.w500,
+                      color: isSelected
+                          ? ColorConstants.primaryBlue
+                          : ColorConstants.textBody,
+                    ),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ],
       ],
     );
   }

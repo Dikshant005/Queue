@@ -1,10 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../constant/text_constants.dart';
+import '../../explore_screen/providers/explore_provider.dart';
+import '../providers/home_nav_provider.dart';
 
-class HomeSearchBar extends StatelessWidget {
+class HomeSearchBar extends ConsumerStatefulWidget {
   const HomeSearchBar({super.key});
+
+  @override
+  ConsumerState<HomeSearchBar> createState() => _HomeSearchBarState();
+}
+
+class _HomeSearchBarState extends ConsumerState<HomeSearchBar> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _triggerSearch(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      ref.read(homeNavProvider.notifier).selectTab(HomeNavTab.explore);
+      return;
+    }
+    ref.read(exploreControllerProvider.notifier).submitSearch(trimmed);
+    ref.read(homeNavProvider.notifier).selectTab(HomeNavTab.explore);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -23,20 +49,20 @@ class HomeSearchBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(
-            Icons.search_rounded,
-            size: 24,
-            color: ColorConstants.textLight,
+          InkWell(
+            onTap: () => _triggerSearch(_controller.text),
+            child: const Icon(
+              Icons.search_rounded,
+              size: 24,
+              color: ColorConstants.textLight,
+            ),
           ),
           const SizedBox(width: DimenConstants.spacingMedium),
           Expanded(
             child: TextField(
-              onTap: () {
-                // TODO: Navigate to Search & Auto-Suggest screen
-              },
-              onChanged: (query) {
-                // TODO: Send search debounce query to backend business search API
-              },
+              controller: _controller,
+              textInputAction: TextInputAction.search,
+              onSubmitted: _triggerSearch,
               style: const TextStyle(
                 fontSize: DimenConstants.fontSizeBody,
                 color: ColorConstants.textHeadline,

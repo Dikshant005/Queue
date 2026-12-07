@@ -6,7 +6,14 @@ import '../../queue_success_screen/queue_success_screen.dart';
 import '../../select_branch_screen/select_branch_screen.dart';
 
 class DetailBottomActions extends StatelessWidget {
-  const DetailBottomActions({super.key});
+  final String? businessId;
+  final String? businessName;
+
+  const DetailBottomActions({
+    super.key,
+    this.businessId,
+    this.businessName,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +42,7 @@ class DetailBottomActions extends StatelessWidget {
         top: false,
         child: Row(
           children: [
-            // "Join Queue" (Dark Navy Pill Button)
+            // "Join Queue" (Navigation placeholder — queue submission deferred to Phase 4)
             Expanded(
               child: SizedBox(
                 height: DimenConstants.buttonHeight - 4,
@@ -46,7 +53,6 @@ class DetailBottomActions extends StatelessWidget {
                         builder: (_) => const QueueSuccessScreen(),
                       ),
                     );
-                    // TODO: Call backend Queue API to generate live token and add user to queue
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: ColorConstants.darkButtonBackground,
@@ -71,7 +77,7 @@ class DetailBottomActions extends StatelessWidget {
 
             const SizedBox(width: DimenConstants.spacingMedium - 2),
 
-            // "Book Appointment" (Outlined Blue Pill Button)
+            // "Book Appointment" (Navigates with real businessId to SelectBranchScreen)
             Expanded(
               child: SizedBox(
                 height: DimenConstants.buttonHeight - 4,
@@ -79,7 +85,11 @@ class DetailBottomActions extends StatelessWidget {
                   onPressed: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => const SelectBranchScreen(),
+                        builder: (_) => SelectBranchScreen(
+                          businessId: businessId,
+                          businessName:
+                              businessName ?? TextConstants.sampleBusinessName,
+                        ),
                       ),
                     );
                   },

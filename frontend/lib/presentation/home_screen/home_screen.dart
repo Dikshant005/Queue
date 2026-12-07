@@ -4,8 +4,10 @@ import '../../constant/color_constants.dart';
 import '../../constant/dimen_constants.dart';
 import '../activity_screen/activity_screen.dart';
 import '../explore_screen/explore_screen.dart';
+import '../explore_screen/providers/explore_provider.dart';
 import '../profile_screen/profile_screen.dart';
 import 'providers/home_nav_provider.dart';
+import 'providers/home_provider.dart';
 import 'widgets/active_token_card.dart';
 import 'widgets/greeting_section.dart';
 import 'widgets/home_bottom_nav_bar.dart';
@@ -15,12 +17,32 @@ import 'widgets/nearby_business_card.dart';
 import 'widgets/service_categories_row.dart';
 import 'widgets/upcoming_appointment_card.dart';
 
-class HomeScreen extends ConsumerWidget {
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(homeControllerProvider.notifier).ensureLoaded();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final currentTab = ref.watch(homeNavProvider);
+
+    ref.listen<HomeNavTab>(homeNavProvider, (previous, next) {
+      if (next.isExplore) {
+        ref.read(exploreControllerProvider.notifier).ensureLoaded();
+      }
+    });
 
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
@@ -45,55 +67,63 @@ class HomeScreen extends ConsumerWidget {
   }
 }
 
-class _HomeContentView extends StatelessWidget {
+class _HomeContentView extends ConsumerWidget {
   const _HomeContentView();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final homeState = ref.watch(homeControllerProvider);
+    final dashboard = homeState.dashboard;
+
     return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(
-          horizontal: DimenConstants.screenHorizontalPadding,
-          vertical: DimenConstants.spacingSmall,
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: const [
-            // 1. Top Bar: Brand Logo, Location Dropdown & Notification Bell
-            HomeHeader(),
+      child: RefreshIndicator(
+        onRefresh: () =>
+            ref.read(homeControllerProvider.notifier).loadHome(forceRefresh: true),
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.symmetric(
+            horizontal: DimenConstants.screenHorizontalPadding,
+            vertical: DimenConstants.spacingSmall,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // 1. Top Bar: Brand Logo, Location Status & Notification Bell
+              const HomeHeader(),
 
-            SizedBox(height: DimenConstants.spacingLarge - 4),
+              const SizedBox(height: DimenConstants.spacingLarge - 4),
 
-            // 2. Greeting Headline & Subtitle
-            GreetingSection(),
+              // 2. Greeting Headline & Subtitle
+              const GreetingSection(),
 
-            SizedBox(height: DimenConstants.spacingLarge),
+              const SizedBox(height: DimenConstants.spacingLarge),
 
-            // 3. Search Bar Input
-            HomeSearchBar(),
+              // 3. Search Bar Input
+              const HomeSearchBar(),
 
-            SizedBox(height: DimenConstants.spacingLarge + 2),
+              const SizedBox(height: DimenConstants.spacingLarge + 2),
 
-            // 4. Quick Service Categories Row
-            ServiceCategoriesRow(),
+              // 4. Quick Service Categories Row
+              const ServiceCategoriesRow(),
 
-            SizedBox(height: DimenConstants.spacingLarge + 4),
+              const SizedBox(height: DimenConstants.spacingLarge + 4),
 
-            // 5. Nearby Businesses Showcase
-            NearbyBusinessCard(),
+              // 5. Nearby Businesses Showcase
+              const NearbyBusinessCard(),
 
-            SizedBox(height: DimenConstants.spacingLarge),
+              if (dashboard?.activeQueue != null) ...[
+                const SizedBox(height: DimenConstants.spacingLarge),
+                const ActiveTokenCard(),
+              ],
 
-            // 6. Active Live Queue Token Card
-            ActiveTokenCard(),
+              if (dashboard?.upcomingAppointment != null) ...[
+                const SizedBox(height: DimenConstants.spacingMedium),
+                const UpcomingAppointmentCard(),
+              ],
 
-            SizedBox(height: DimenConstants.spacingMedium),
-
-            // 7. Upcoming Appointment Card
-            UpcomingAppointmentCard(),
-
-            SizedBox(height: DimenConstants.spacingLarge),
-          ],
+              const SizedBox(height: DimenConstants.spacingLarge),
+            ],
+          ),
         ),
       ),
     );

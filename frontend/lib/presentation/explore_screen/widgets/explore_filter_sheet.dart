@@ -39,8 +39,8 @@ class ExploreFilterSheet extends StatefulWidget {
 }
 
 class _ExploreFilterSheetState extends State<ExploreFilterSheet> {
-  SortOption _selectedSort = SortOption.recommended;
-  final Set<String> _selectedRatings = {'4.5+'};
+  final SortOption _selectedSort = SortOption.recommended;
+  final Set<String> _selectedRatings = <String>{};
 
   final List<String> _ratingOptions = const [
     TextConstants.rating45Plus,
@@ -49,22 +49,11 @@ class _ExploreFilterSheetState extends State<ExploreFilterSheet> {
   ];
 
   void _clearFilters() {
-    setState(() {
-      _selectedSort = SortOption.recommended;
-      _selectedRatings.clear();
-    });
+    Navigator.of(context).pop();
   }
 
   void _applyFilters() {
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Filters applied!'),
-        behavior: SnackBarBehavior.floating,
-        duration: Duration(seconds: 1),
-      ),
-    );
-    // TODO: Connect filters state to ExploreProvider to sort and filter business results
   }
 
   @override
@@ -107,9 +96,17 @@ class _ExploreFilterSheetState extends State<ExploreFilterSheet> {
                 letterSpacing: -0.3,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 6),
+            const Text(
+              'Sorting & rating filters are not supported by search yet.',
+              style: TextStyle(
+                fontSize: 12,
+                color: ColorConstants.textBody,
+              ),
+            ),
+            const SizedBox(height: 16),
 
-            // "Sort By" Header
+            // "Sort By" Header (disabled — unsupported by backend)
             const Text(
               TextConstants.sortByTitle,
               style: TextStyle(
@@ -120,67 +117,66 @@ class _ExploreFilterSheetState extends State<ExploreFilterSheet> {
             ),
             const SizedBox(height: 12),
 
-            // Sort Options List
-            Column(
-              children: SortOption.values.map((option) {
-                final isSelected = option == _selectedSort;
+            // Sort Options List (non-interactive until backend supports sort)
+            IgnorePointer(
+              child: Opacity(
+                opacity: 0.45,
+                child: Column(
+                  children: SortOption.values.map((option) {
+                    final isSelected = option == _selectedSort;
 
-                return InkWell(
-                  onTap: () {
-                    setState(() => _selectedSort = option);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      children: [
-                        // Radio circle
-                        Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 20,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: isSelected
+                                    ? ColorConstants.primaryBlue
+                                    : const Color(0xFFCBD5E1),
+                                width: 1.8,
+                              ),
+                            ),
+                            child: isSelected
+                                ? Center(
+                                    child: Container(
+                                      width: 10,
+                                      height: 10,
+                                      decoration: const BoxDecoration(
+                                        color: ColorConstants.primaryBlue,
+                                        shape: BoxShape.circle,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            option.label,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: isSelected
+                                  ? FontWeight.w600
+                                  : FontWeight.w500,
                               color: isSelected
                                   ? ColorConstants.primaryBlue
-                                  : const Color(0xFFCBD5E1),
-                              width: 1.8,
+                                  : ColorConstants.textHeadline,
                             ),
                           ),
-                          child: isSelected
-                              ? Center(
-                                  child: Container(
-                                    width: 10,
-                                    height: 10,
-                                    decoration: const BoxDecoration(
-                                      color: ColorConstants.primaryBlue,
-                                      shape: BoxShape.circle,
-                                    ),
-                                  ),
-                                )
-                              : null,
-                        ),
-                        const SizedBox(width: 12),
-                        Text(
-                          option.label,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontWeight: isSelected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: isSelected
-                                ? ColorConstants.primaryBlue
-                                : ColorConstants.textHeadline,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
             ),
             const SizedBox(height: 20),
 
-            // "Ratings" Header
+            // "Ratings" Header (disabled — unsupported by backend)
             const Text(
               TextConstants.ratingsTitle,
               style: TextStyle(
@@ -191,70 +187,62 @@ class _ExploreFilterSheetState extends State<ExploreFilterSheet> {
             ),
             const SizedBox(height: 12),
 
-            // Ratings Checkbox List
-            Column(
-              children: _ratingOptions.map((rating) {
-                final isChecked = _selectedRatings.contains(rating);
+            // Ratings Checkbox List (non-interactive until backend supports rating filters)
+            IgnorePointer(
+              child: Opacity(
+                opacity: 0.45,
+                child: Column(
+                  children: _ratingOptions.map((rating) {
+                    final isChecked = _selectedRatings.contains(rating);
 
-                return InkWell(
-                  onTap: () {
-                    setState(() {
-                      if (isChecked) {
-                        _selectedRatings.remove(rating);
-                      } else {
-                        _selectedRatings.add(rating);
-                      }
-                    });
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    child: Row(
-                      children: [
-                        const Icon(
-                          Icons.star_rounded,
-                          color: ColorConstants.starRatingYellow,
-                          size: 20,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          rating,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: ColorConstants.textHeadline,
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.star_rounded,
+                            color: ColorConstants.starRatingYellow,
+                            size: 20,
                           ),
-                        ),
-                        const Spacer(),
-
-                        // Checkbox
-                        Container(
-                          width: 20,
-                          height: 20,
-                          decoration: BoxDecoration(
-                            color: isChecked
-                                ? ColorConstants.primaryBlue
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(5),
-                            border: Border.all(
-                              color: isChecked
-                                  ? ColorConstants.primaryBlue
-                                  : const Color(0xFFCBD5E1),
-                              width: 1.5,
+                          const SizedBox(width: 8),
+                          Text(
+                            rating,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: ColorConstants.textHeadline,
                             ),
                           ),
-                          child: isChecked
-                              ? const Icon(
-                                  Icons.check,
-                                  color: Colors.white,
-                                  size: 14,
-                                )
-                              : null,
-                        ),
-                      ],
-                    ),
-                  ),
-                );
-              }).toList(),
+                          const Spacer(),
+                          Container(
+                            width: 20,
+                            height: 20,
+                            decoration: BoxDecoration(
+                              color: isChecked
+                                  ? ColorConstants.primaryBlue
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: isChecked
+                                    ? ColorConstants.primaryBlue
+                                    : const Color(0xFFCBD5E1),
+                                width: 1.5,
+                              ),
+                            ),
+                            child: isChecked
+                                ? const Icon(
+                                    Icons.check,
+                                    color: Colors.white,
+                                    size: 14,
+                                  )
+                                : null,
+                          ),
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
             ),
             const SizedBox(height: 24),
 

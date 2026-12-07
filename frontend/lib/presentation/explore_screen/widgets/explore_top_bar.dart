@@ -1,14 +1,51 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../constant/text_constants.dart';
+import '../providers/explore_provider.dart';
 import 'explore_filter_sheet.dart';
 
-class ExploreTopBar extends StatelessWidget {
+class ExploreTopBar extends ConsumerStatefulWidget {
   const ExploreTopBar({super.key});
 
   @override
+  ConsumerState<ExploreTopBar> createState() => _ExploreTopBarState();
+}
+
+class _ExploreTopBarState extends ConsumerState<ExploreTopBar> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: ref.read(exploreControllerProvider).searchQuery,
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
+    ref.listen<String>(
+      exploreControllerProvider.select((s) => s.searchQuery),
+      (previous, next) {
+        if (_controller.text != next) {
+          _controller.value = TextEditingValue(
+            text: next,
+            selection: TextSelection.collapsed(offset: next.length),
+          );
+        }
+      },
+    );
+
+    final hasQuery = _controller.text.trim().isNotEmpty;
+
     return Row(
       children: [
         // Search Input Field
@@ -36,8 +73,18 @@ class ExploreTopBar extends StatelessWidget {
                 const SizedBox(width: DimenConstants.spacingSmall + 2),
                 Expanded(
                   child: TextField(
+                    controller: _controller,
+                    textInputAction: TextInputAction.search,
                     onChanged: (query) {
-                      // TODO: Send debounce search query to backend API
+                      setState(() {});
+                      ref
+                          .read(exploreControllerProvider.notifier)
+                          .onSearchChanged(query);
+                    },
+                    onSubmitted: (query) {
+                      ref
+                          .read(exploreControllerProvider.notifier)
+                          .submitSearch(query);
                     },
                     style: const TextStyle(
                       fontSize: DimenConstants.fontSizeBody,
@@ -57,6 +104,21 @@ class ExploreTopBar extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (hasQuery)
+                  GestureDetector(
+                    onTap: () {
+                      _controller.clear();
+                      setState(() {});
+                      ref
+                          .read(exploreControllerProvider.notifier)
+                          .submitSearch('');
+                    },
+                    child: const Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: ColorConstants.textLight,
+                    ),
+                  ),
               ],
             ),
           ),

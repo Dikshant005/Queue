@@ -1,41 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../constant/asset_constants.dart';
 import '../../../constant/color_constants.dart';
-import '../providers/business_detail_provider.dart';
+import '../../../data/models/favorite_models.dart';
+import '../../favorites_screen/providers/favorites_provider.dart';
 
 class DetailHeaderImage extends ConsumerWidget {
+  final String? businessId;
+  final String? imageUrl;
   final String? imageAsset;
 
   const DetailHeaderImage({
     super.key,
+    this.businessId,
+    this.imageUrl,
     this.imageAsset,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final isFavorite = ref.watch(businessFavoriteProvider);
+    final hasBusinessId = businessId != null && businessId!.isNotEmpty;
+    final isFavorite = hasBusinessId
+        ? ref.watch(isBusinessFavoritedProvider(businessId!))
+        : false;
 
     return Stack(
       children: [
-        // Clinic Header Photo
+        // Business Header Photo
         Container(
           height: 250,
           width: double.infinity,
           color: ColorConstants.lightBlueBackground,
-          child: Image.asset(
-            imageAsset ?? AssetConstants.lobbyReception,
-            fit: BoxFit.cover,
-            errorBuilder: (context, error, stackTrace) {
-              return const Center(
-                child: Icon(
-                  Icons.storefront_rounded,
-                  size: 60,
-                  color: ColorConstants.textLight,
-                ),
-              );
-            },
-          ),
+          child: _buildHeaderPhoto(),
         ),
 
         // Floating Action Buttons (Back, Favorite, Share)
@@ -58,7 +53,13 @@ class DetailHeaderImage extends ConsumerWidget {
                     // Favorite / Heart Button
                     _buildCircleButton(
                       onTap: () {
-                        ref.read(businessFavoriteProvider.notifier).toggle();
+                        if (!hasBusinessId) return;
+                        ref
+                            .read(favoritesControllerProvider.notifier)
+                            .toggleFavorite(
+                              type: FavoriteType.business,
+                              targetId: businessId!,
+                            );
                       },
                       icon: isFavorite
                           ? Icons.favorite_rounded
@@ -72,9 +73,7 @@ class DetailHeaderImage extends ConsumerWidget {
 
                     // Share Button
                     _buildCircleButton(
-                      onTap: () {
-                        // TODO: Trigger native system share sheet with business referral link
-                      },
+                      onTap: () {},
                       icon: Icons.share_outlined,
                       iconSize: 20,
                     ),
@@ -85,6 +84,34 @@ class DetailHeaderImage extends ConsumerWidget {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildHeaderPhoto() {
+    if (imageUrl != null && imageUrl!.isNotEmpty) {
+      return Image.network(
+        imageUrl!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _placeholderIcon(),
+      );
+    }
+    if (imageAsset != null && imageAsset!.isNotEmpty) {
+      return Image.asset(
+        imageAsset!,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _placeholderIcon(),
+      );
+    }
+    return _placeholderIcon();
+  }
+
+  Widget _placeholderIcon() {
+    return const Center(
+      child: Icon(
+        Icons.storefront_rounded,
+        size: 60,
+        color: ColorConstants.textLight,
+      ),
     );
   }
 

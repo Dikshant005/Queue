@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
+import '../../core/location/location_service.dart';
 import '../home_screen/home_screen.dart';
+import '../select_location_screen/providers/location_provider.dart';
 import 'widgets/location_map_illustration.dart';
 
-class LocationPermissionScreen extends StatelessWidget {
+class LocationPermissionScreen extends ConsumerWidget {
   const LocationPermissionScreen({super.key});
 
   void _navigateToHome(BuildContext context) {
@@ -16,8 +19,48 @@ class LocationPermissionScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _onAllowLocation(BuildContext context, WidgetRef ref) async {
+    final result = await ref
+        .read(locationControllerProvider.notifier)
+        .requestPermissionAndFetch();
+
+    if (!context.mounted) return;
+
+    if (result.permission == AppLocationPermission.deniedForever) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: const Text(
+            'Location permission is permanently denied. Enable it in Settings.',
+          ),
+          action: SnackBarAction(
+            label: 'Settings',
+            onPressed: () {
+              ref.read(locationControllerProvider.notifier).openAppSettings();
+            },
+          ),
+        ),
+      );
+    } else if (result.permission == AppLocationPermission.denied ||
+        result.permission == AppLocationPermission.serviceDisabled) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.statusMessage ??
+                'Location unavailable. You can still browse and search.',
+          ),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    }
+
+    _navigateToHome(context);
+  }
+
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final locationState = ref.watch(locationControllerProvider);
+
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
       body: SafeArea(
@@ -63,10 +106,9 @@ class LocationPermissionScreen extends StatelessWidget {
                 width: double.infinity,
                 height: 54,
                 child: ElevatedButton(
-                  onPressed: () {
-                    // TODO: Request system location permission with Geolocator
-                    _navigateToHome(context);
-                  },
+                  onPressed: locationState.isLoading
+                      ? null
+                      : () => _onAllowLocation(context, ref),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: ColorConstants.primaryBlue,
                     foregroundColor: Colors.white,
@@ -75,20 +117,32 @@ class LocationPermissionScreen extends StatelessWidget {
                       borderRadius: BorderRadius.circular(27),
                     ),
                   ),
-                  child: const Text(
-                    TextConstants.allowLocationButton,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                  child: locationState.isLoading
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Text(
+                          TextConstants.allowLocationButton,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 14),
 
               // "Not Now" Secondary Action
               TextButton(
-                onPressed: () => _navigateToHome(context),
+                onPressed: locationState.isLoading
+                    ? null
+                    : () => _navigateToHome(context),
                 child: const Text(
                   TextConstants.notNowButton,
                   style: TextStyle(
