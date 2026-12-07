@@ -148,6 +148,7 @@ model Business {
   favorites          Favorite[]
   ownerships         BusinessOwnership[]
   notifications      Notification[]
+  supportTickets     SupportTicket[]
 
   @@map("businesses")
 }
@@ -187,6 +188,7 @@ model Branch {
   queueConfigurationEvents       QueueConfigurationEvent[]
   appointmentConfigurationEvents AppointmentConfigurationEvent[]
   notifications                  Notification[]
+  supportTickets                 SupportTicket[]
 
   @@index([latitude, longitude])
   @@map("branches")
@@ -243,6 +245,7 @@ model User {
   notifications              Notification[]
   supportTickets             SupportTicket[]
   supportMessages            SupportMessage[]
+  supportTicketEvents        SupportTicketEvent[]
   appointments               Appointment[]
   queueTokens                QueueToken[]
   reviews                    Review[]                   @relation("ReviewAuthor")
@@ -452,32 +455,104 @@ model NotificationPreference {
   @@map("notification_preferences")
 }
 
-model SupportTicket {
-  id            String           @id @default(uuid()) @db.Uuid
-  userId        String           @map("user_id") @db.Uuid
-  ticketNumber  String           @unique @map("ticket_number")
-  category      String
-  description   String
-  attachmentUrl String?          @map("attachment_url")
-  priority      String           @default("Medium")
-  status        String           @default("In Progress")
-  createdAt     DateTime         @default(now()) @map("created_at")
-  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  messages      SupportMessage[]
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_FOR_CUSTOMER
+  RESOLVED
+  CLOSED
+}
 
+enum SupportTicketPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum SupportActorRole {
+  CUSTOMER
+  SUPPORT_STAFF
+  SYSTEM
+}
+
+enum SupportTicketEventAction {
+  CREATED
+  MESSAGE_ADDED
+  STATUS_CHANGED
+  CLOSED
+  REOPENED
+}
+
+model SupportTicket {
+  id             String                @id @default(uuid()) @db.Uuid
+  userId         String                @map("user_id") @db.Uuid
+  ticketNumber   String                @unique @map("ticket_number")
+  subject        String
+  category       String
+  description    String
+  attachmentUrl  String?               @map("attachment_url")
+  priority       SupportTicketPriority @default(MEDIUM)
+  status         SupportTicketStatus   @default(OPEN)
+  businessId     String?               @map("business_id") @db.Uuid
+  branchId       String?               @map("branch_id") @db.Uuid
+  queueEntryId   String?               @map("queue_entry_id") @db.Uuid
+  appointmentId  String?               @map("appointment_id") @db.Uuid
+  reviewId       String?               @map("review_id") @db.Uuid
+  idempotencyKey String?               @map("idempotency_key")
+  resolvedAt     DateTime?             @map("resolved_at")
+  closedAt       DateTime?             @map("closed_at")
+  reopenedAt     DateTime?             @map("reopened_at")
+  lastMessageAt  DateTime              @default(now()) @map("last_message_at")
+  createdAt      DateTime              @default(now()) @map("created_at")
+  updatedAt      DateTime              @default(now()) @updatedAt @map("updated_at")
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business       Business?             @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  branch         Branch?               @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  queueEntry     QueueEntry?           @relation(fields: [queueEntryId], references: [id], onDelete: SetNull)
+  appointment    Appointment?          @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  review         Review?               @relation(fields: [reviewId], references: [id], onDelete: SetNull)
+  messages       SupportMessage[]
+  events         SupportTicketEvent[]
+
+  @@index([userId, status, lastMessageAt])
+  @@index([userId, createdAt])
+  @@index([businessId, createdAt])
+  @@index([branchId, createdAt])
   @@map("support_tickets")
 }
 
 model SupportMessage {
-  id           String        @id @default(uuid()) @db.Uuid
-  ticketId     String        @map("ticket_id") @db.Uuid
-  senderUserId String        @map("sender_user_id") @db.Uuid
-  message      String
-  createdAt    DateTime      @default(now()) @map("created_at")
-  ticket       SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
-  sender       User          @relation(fields: [senderUserId], references: [id], onDelete: Cascade)
+  id             String           @id @default(uuid()) @db.Uuid
+  ticketId       String           @map("ticket_id") @db.Uuid
+  senderUserId   String?          @map("sender_user_id") @db.Uuid
+  senderRole     SupportActorRole @default(CUSTOMER) @map("sender_role")
+  isInternalNote Boolean          @default(false) @map("is_internal_note")
+  idempotencyKey String?          @map("idempotency_key")
+  message        String
+  createdAt      DateTime         @default(now()) @map("created_at")
+  ticket         SupportTicket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  sender         User?            @relation(fields: [senderUserId], references: [id], onDelete: SetNull)
 
+  @@index([ticketId, createdAt, id])
   @@map("support_messages")
+}
+
+model SupportTicketEvent {
+  id             String                   @id @default(uuid()) @db.Uuid
+  ticketId       String                   @map("ticket_id") @db.Uuid
+  action         SupportTicketEventAction
+  previousStatus SupportTicketStatus?     @map("previous_status")
+  newStatus      SupportTicketStatus?     @map("new_status")
+  actorRole      SupportActorRole         @map("actor_role")
+  actorUserId    String?                  @map("actor_user_id") @db.Uuid
+  metadata       Json?                    @db.JsonB
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  ticket         SupportTicket            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  actorUser      User?                    @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([ticketId, createdAt])
+  @@map("support_ticket_events")
 }
 
 model BranchAppointmentConfiguration {
@@ -555,6 +630,7 @@ model Appointment {
   queueToken           QueueToken?
   reviews              Review[]
   notifications        Notification[]
+  supportTickets       SupportTicket[]
 
   @@index([branchId, scheduledStart])
   @@index([userId, status, scheduledStart])
@@ -800,6 +876,7 @@ model QueueEntry {
   events                         QueueEntryEvent[]
   notifications                  Notification[]
   reviews                        Review[]
+  supportTickets                 SupportTicket[]
 
   @@unique([id, branchId])
   @@unique([id, sessionLaneId])
@@ -996,6 +1073,7 @@ model Review {
   businessResponseByStaff   BranchStaff?           @relation("ReviewResponseStaff", fields: [businessResponseByStaffId], references: [id], onDelete: SetNull)
   events                    ReviewEvent[]
   reports                   ReviewReport[]
+  supportTickets            SupportTicket[]
 
   @@index([branchId, moderationStatus, deletedAt, createdAt])
   @@index([userId, deletedAt, createdAt])

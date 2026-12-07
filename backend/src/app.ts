@@ -17,6 +17,7 @@ import { queueEntryRoutes } from "./routes/queue_entry_routes.js";
 import { queueStaffRoutes } from "./routes/queue_staff_routes.js";
 import { reviewRoutes } from "./routes/review_routes.js";
 import { staffAppointmentRoutes } from "./routes/staff_appointment_routes.js";
+import { supportRoutes } from "./routes/support_routes.js";
 
 const app = express();
 
@@ -32,6 +33,7 @@ app.use("/api/v1", discoveryRoutes);
 app.use("/api/v1", favoritesRoutes);
 app.use("/api/v1", notificationRoutes);
 app.use("/api/v1", reviewRoutes);
+app.use("/api/v1", supportRoutes);
 app.use("/api/v1", queueEntryRoutes);
 app.use("/api/v1", queueStaffRoutes);
 app.use("/api/v1", appointmentStaffRoutes);

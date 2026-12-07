@@ -416,3 +416,87 @@ export const notifyAppointmentNoShow = async (
     },
   });
 };
+
+type SupportTicketNotifBase = {
+  userId: string;
+  ticketId: string;
+  ticketNumber: string;
+  businessId?: string | null;
+  branchId?: string | null;
+};
+
+const enqueueSupportNotification = (
+  transaction: Prisma.TransactionClient,
+  input: SupportTicketNotifBase,
+  spec: {
+    eventType: string;
+    title: string;
+    message: string;
+    idempotencyKey: string;
+    status?: string;
+  },
+) =>
+  enqueueNotificationInTx(transaction, {
+    userId: input.userId,
+    category: "SYSTEM",
+    eventType: spec.eventType,
+    title: spec.title,
+    message: spec.message,
+    idempotencyKey: spec.idempotencyKey,
+    referenceId: input.ticketId,
+    businessId: input.businessId ?? null,
+    branchId: input.branchId ?? null,
+    payload: {
+      targetType: "SUPPORT_TICKET",
+      ticketId: input.ticketId,
+      ticketNumber: input.ticketNumber,
+      ...(spec.status ? { status: spec.status } : {}),
+      ...(input.branchId ? { branchId: input.branchId } : {}),
+      ...(input.businessId ? { businessId: input.businessId } : {}),
+    },
+  });
+
+export const notifySupportTicketCreated = (
+  transaction: Prisma.TransactionClient,
+  input: SupportTicketNotifBase & { subject: string },
+) =>
+  enqueueSupportNotification(transaction, input, {
+    eventType: "SUPPORT_TICKET_CREATED",
+    title: "Support ticket opened",
+    message: `Ticket ${input.ticketNumber} has been created: ${input.subject}`,
+    idempotencyKey: `notif:support:${input.ticketId}:CREATED`,
+  });
+
+export const notifySupportTicketClosed = (
+  transaction: Prisma.TransactionClient,
+  input: SupportTicketNotifBase & { eventId: string },
+) =>
+  enqueueSupportNotification(transaction, input, {
+    eventType: "SUPPORT_TICKET_CLOSED",
+    title: "Support ticket closed",
+    message: `Ticket ${input.ticketNumber} has been closed.`,
+    idempotencyKey: `notif:support:${input.ticketId}:CLOSED:${input.eventId}`,
+  });
+
+export const notifySupportTicketReopened = (
+  transaction: Prisma.TransactionClient,
+  input: SupportTicketNotifBase & { eventId: string },
+) =>
+  enqueueSupportNotification(transaction, input, {
+    eventType: "SUPPORT_TICKET_REOPENED",
+    title: "Support ticket reopened",
+    message: `Ticket ${input.ticketNumber} has been reopened.`,
+    idempotencyKey: `notif:support:${input.ticketId}:REOPENED:${input.eventId}`,
+  });
+
+export const notifySupportTicketStatusUpdated = (
+  transaction: Prisma.TransactionClient,
+  input: SupportTicketNotifBase & { eventId: string; newStatus: string },
+) =>
+  enqueueSupportNotification(transaction, input, {
+    eventType: "SUPPORT_TICKET_UPDATED",
+    title: "Support ticket updated",
+    message: `Ticket ${input.ticketNumber} is now ${input.newStatus.replaceAll("_", " ").toLowerCase()}.`,
+    idempotencyKey: `notif:support:${input.ticketId}:STATUS:${input.eventId}`,
+    status: input.newStatus,
+  });
