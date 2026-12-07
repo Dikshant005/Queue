@@ -34,7 +34,63 @@ import 'package:flowguard/presentation/settings_screen/settings_screen.dart';
 import 'package:flowguard/presentation/splash_screen/providers/splash_provider.dart';
 import 'package:flowguard/presentation/splash_screen/splash_screen.dart';
 import 'package:flowguard/presentation/your_turn_screen/your_turn_screen.dart';
+import 'package:flowguard/core/providers/core_providers.dart';
+import 'package:flowguard/core/storage/token_storage.dart';
+import 'package:flowguard/data/models/auth_models.dart';
+import 'package:flowguard/data/repositories/auth_repository.dart';
 import 'package:flutter/material.dart';
+
+class _WidgetTestAuthRepository implements AuthRepository {
+  @override
+  Future<AuthUser> getMe() async => const AuthUser(
+        id: 'user-1',
+        fullName: 'Test User',
+        phone: '9876543210',
+      );
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<AuthTokens> refreshSession(String refreshToken) async =>
+      const AuthTokens(accessToken: 'acc', refreshToken: 'ref');
+
+  @override
+  Future<AuthUser?> restoreSession() async => null;
+
+  @override
+  Future<OtpSendResponse> sendLoginOtp({required String phone}) async =>
+      OtpSendResponse(
+        requestId: 'req-1',
+        expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+      );
+
+  @override
+  Future<OtpSendResponse> sendSignupOtp({
+    required String fullName,
+    required String phone,
+  }) async =>
+      OtpSendResponse(
+        requestId: 'req-1',
+        expiresAt: DateTime.now().add(const Duration(minutes: 5)),
+      );
+
+  @override
+  Future<VerifyOtpResponse> verifyOtp({
+    required String phone,
+    required String otp,
+  }) async =>
+      VerifyOtpResponse(
+        status: 'authenticated',
+        accessToken: 'test-access-token',
+        refreshToken: 'test-refresh-token',
+        user: AuthUser(
+          id: 'user-1',
+          fullName: 'Test User',
+          phone: phone,
+        ),
+      );
+}
 
 void main() {
   testWidgets('SplashScreen displays FlowGuard branding and tagline',
@@ -407,12 +463,15 @@ void main() {
   });
 
   testWidgets(
-      'OtpVerificationScreen renders illustration, boxes, timer, and navigates to LocationPermissionScreen',
+      'OtpVerificationScreen renders illustration, boxes, timer, and navigates after 6-digit verification',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: OtpVerificationScreen(phoneNumber: '+91 98765 43210'),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(_WidgetTestAuthRepository()),
+        ],
+        child: const MaterialApp(
+          home: OtpVerificationScreen(phoneNumber: '9876543210'),
         ),
       ),
     );
@@ -420,17 +479,27 @@ void main() {
 
     // 1. Title and subtitle
     expect(find.text(TextConstants.verifyOtpTitle), findsOneWidget);
-    expect(find.textContaining('+91 98765 43210'), findsOneWidget);
+    expect(find.textContaining('9876543210'), findsOneWidget);
 
     // 2. 6 Digit TextFields
-    expect(find.byType(TextField), findsNWidgets(6));
+    final otpFields = find.byType(TextField);
+    expect(otpFields, findsNWidgets(6));
 
     // 3. Resend timer & actions
     expect(find.text(TextConstants.resendCodeIn), findsOneWidget);
     expect(find.text(TextConstants.verifyButton), findsOneWidget);
     expect(find.text(TextConstants.didntReceiveCode), findsOneWidget);
 
-    // 4. Tap "Verify" navigates to LocationPermissionScreen
+    // 4. Tapping Verify without 6 digits must NOT navigate
+    await tester.tap(find.text(TextConstants.verifyButton));
+    await tester.pumpAndSettle();
+    expect(find.text(TextConstants.allowLocationTitle), findsNothing);
+
+    // 5. Enter 6 digits and tap Verify to navigate to LocationPermissionScreen
+    const digits = ['1', '2', '3', '4', '5', '6'];
+    for (var i = 0; i < 6; i++) {
+      await tester.enterText(otpFields.at(i), digits[i]);
+    }
     await tester.tap(find.text(TextConstants.verifyButton));
     await tester.pumpAndSettle();
     expect(find.text(TextConstants.allowLocationTitle), findsOneWidget);

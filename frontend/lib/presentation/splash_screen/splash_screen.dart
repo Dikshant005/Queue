@@ -4,7 +4,8 @@ import '../../constant/asset_constants.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/dimen_constants.dart';
 import '../../constant/text_constants.dart';
-import '../onboarding_screens/onboarding_screen.dart';
+import '../auth_screens/auth_screen.dart';
+import '../home_screen/home_screen.dart';
 import 'providers/splash_provider.dart';
 
 class SplashScreen extends ConsumerWidget {
@@ -16,19 +17,23 @@ class SplashScreen extends ConsumerWidget {
 
     // Listen to Riverpod splash loading provider to auto-navigate
     ref.listen<AsyncValue<bool>>(splashLoadingProvider, (previous, next) {
-      if (next.hasValue && next.value == true && context.mounted) {
-        Navigator.of(context).pushReplacement(
-          PageRouteBuilder(
-            pageBuilder: (context, animation, secondaryAnimation) =>
-                const OnboardingScreen(),
-            transitionsBuilder:
-                (context, animation, secondaryAnimation, child) {
-              return FadeTransition(opacity: animation, child: child);
-            },
-            transitionDuration: const Duration(milliseconds: 600),
-          ),
-        );
-      }
+      if (!context.mounted) return;
+      if (next.isLoading) return;
+
+      final isAuthenticated = next.valueOrNull == true;
+      final destination =
+          isAuthenticated ? const HomeScreen() : const AuthScreen();
+
+      Navigator.of(context).pushReplacement(
+        PageRouteBuilder(
+          pageBuilder: (context, animation, secondaryAnimation) => destination,
+          transitionsBuilder:
+              (context, animation, secondaryAnimation, child) {
+            return FadeTransition(opacity: animation, child: child);
+          },
+          transitionDuration: const Duration(milliseconds: 600),
+        ),
+      );
     });
 
     return Scaffold(

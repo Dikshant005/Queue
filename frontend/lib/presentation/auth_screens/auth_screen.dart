@@ -9,14 +9,63 @@ import '../home_screen/home_screen.dart';
 import 'otp_verification_screen/otp_verification_screen.dart';
 import 'providers/auth_provider.dart';
 
-class AuthScreen extends ConsumerWidget {
+class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AuthScreen> createState() => _AuthScreenState();
+}
+
+class _AuthScreenState extends ConsumerState<AuthScreen> {
+  final TextEditingController _nameController = TextEditingController();
+  final TextEditingController _phoneController = TextEditingController();
+  final FocusNode _nameFocusNode = FocusNode();
+  final FocusNode _phoneFocusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    _phoneController.dispose();
+    _nameFocusNode.dispose();
+    _phoneFocusNode.dispose();
+    super.dispose();
+  }
+
+  Future<void> _onSendOtp() async {
+    FocusScope.of(context).unfocus();
+    final currentTab = ref.read(authTabProvider);
+    final success = await ref.read(authControllerProvider.notifier).sendOtp(
+          tab: currentTab,
+          phoneInput: _phoneController.text,
+          fullNameInput: currentTab.isSignUp ? _nameController.text : null,
+        );
+
+    if (!success || !mounted) return;
+
+    final pendingPhone = ref.read(authControllerProvider).pendingOtp?.phone ??
+        _phoneController.text.trim();
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => OtpVerificationScreen(
+          phoneNumber: pendingPhone,
+          authTab: currentTab,
+          fullName: currentTab.isSignUp ? _nameController.text.trim() : null,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final screenSize = MediaQuery.of(context).size;
     final currentTab = ref.watch(authTabProvider);
+    final authState = ref.watch(authControllerProvider);
     final isLogin = currentTab.isLogin;
+    final isSubmitting = authState.isSubmitting;
+    final displayError = authState.errorMessage ??
+        (authState.sessionExpiredNotice
+            ? 'Your session has expired. Please log in again.'
+            : null);
 
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
@@ -117,24 +166,65 @@ class AuthScreen extends ConsumerWidget {
                   const SizedBox(height: DimenConstants.spacingExtraLarge),
 
                   // Login / Sign Up Tabs
-                  _buildTabs(ref, currentTab),
+                  _buildTabs(ref, currentTab, enabled: !isSubmitting),
 
                   const SizedBox(height: DimenConstants.spacingLarge),
 
                   // Form Fields
                   if (!isLogin) ...[
                     _buildTextField(
+                      controller: _nameController,
+                      focusNode: _nameFocusNode,
                       hint: TextConstants.nameInputHint,
                       icon: Icons.person_outline_rounded,
+                      enabled: !isSubmitting,
+                      textInputAction: TextInputAction.next,
+                      onChanged: (_) =>
+                          ref.read(authControllerProvider.notifier).clearError(),
+                      onSubmitted: (_) => _phoneFocusNode.requestFocus(),
                     ),
                     const SizedBox(height: DimenConstants.spacingMedium),
                   ],
 
                   _buildTextField(
+                    controller: _phoneController,
+                    focusNode: _phoneFocusNode,
                     hint: TextConstants.phoneInputHint,
                     icon: Icons.phone_iphone_rounded,
                     keyboardType: TextInputType.phone,
+                    enabled: !isSubmitting,
+                    textInputAction: TextInputAction.done,
+                    onChanged: (_) =>
+                        ref.read(authControllerProvider.notifier).clearError(),
+                    onSubmitted: (_) {
+                      if (!isSubmitting) _onSendOtp();
+                    },
                   ),
+
+                  if (displayError != null) ...[
+                    const SizedBox(height: DimenConstants.spacingSmall + 2),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Icon(
+                          Icons.error_outline_rounded,
+                          size: 16,
+                          color: Color(0xFFDC2626),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            displayError,
+                            style: const TextStyle(
+                              fontSize: DimenConstants.fontSizeSmall,
+                              fontWeight: FontWeight.w500,
+                              color: Color(0xFFDC2626),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
 
                   const SizedBox(height: DimenConstants.spacingLarge),
 
@@ -143,16 +233,13 @@ class AuthScreen extends ConsumerWidget {
                     width: double.infinity,
                     height: DimenConstants.buttonHeight,
                     child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const OtpVerificationScreen(),
-                          ),
-                        );
-                        // TODO: Call backend Authentication API to send SMS OTP code
-                      },
+                      onPressed: isSubmitting ? null : _onSendOtp,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: ColorConstants.darkButtonBackground,
+                        disabledBackgroundColor:
+                            ColorConstants.darkButtonBackground.withValues(
+                          alpha: 0.7,
+                        ),
                         foregroundColor: ColorConstants.textWhite,
                         elevation: 0,
                         shape: RoundedRectangleBorder(
@@ -161,14 +248,24 @@ class AuthScreen extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      child: const Text(
-                        TextConstants.sendOtp,
-                        style: TextStyle(
-                          fontSize: DimenConstants.fontSizeSubtitle,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
+                      child: isSubmitting
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                                valueColor:
+                                    AlwaysStoppedAnimation<Color>(Colors.white),
+                              ),
+                            )
+                          : const Text(
+                              TextConstants.sendOtp,
+                              style: TextStyle(
+                                fontSize: DimenConstants.fontSizeSubtitle,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: 0.2,
+                              ),
+                            ),
                     ),
                   ),
 
@@ -243,25 +340,30 @@ class AuthScreen extends ConsumerWidget {
                   // Continue as Guest
                   Center(
                     child: TextButton(
-                      onPressed: () {
-                        // Bypass authentication and navigate to HomeScreen as guest
-                        Navigator.of(context).pushReplacement(
-                          PageRouteBuilder(
-                            pageBuilder:
-                                (context, animation, secondaryAnimation) =>
-                                    const HomeScreen(),
-                            transitionsBuilder:
-                                (context, animation, secondaryAnimation, child) {
-                              return FadeTransition(
-                                opacity: animation,
-                                child: child,
+                      onPressed: isSubmitting
+                          ? null
+                          : () {
+                              ref
+                                  .read(authControllerProvider.notifier)
+                                  .enterGuestMode();
+                              // Bypass authentication and navigate to HomeScreen as guest
+                              Navigator.of(context).pushReplacement(
+                                PageRouteBuilder(
+                                  pageBuilder:
+                                      (context, animation, secondaryAnimation) =>
+                                          const HomeScreen(),
+                                  transitionsBuilder: (context, animation,
+                                      secondaryAnimation, child) {
+                                    return FadeTransition(
+                                      opacity: animation,
+                                      child: child,
+                                    );
+                                  },
+                                  transitionDuration:
+                                      const Duration(milliseconds: 400),
+                                ),
                               );
                             },
-                            transitionDuration:
-                                const Duration(milliseconds: 400),
-                          ),
-                        );
-                      },
                       style: TextButton.styleFrom(
                         foregroundColor: ColorConstants.primaryBlue,
                       ),
@@ -325,15 +427,25 @@ class AuthScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildTabs(WidgetRef ref, AuthTab currentTab) {
+  Widget _buildTabs(
+    WidgetRef ref,
+    AuthTab currentTab, {
+    bool enabled = true,
+  }) {
     return Column(
       children: [
         Row(
           children: [
             Expanded(
               child: GestureDetector(
-                onTap: () =>
-                    ref.read(authTabProvider.notifier).selectTab(AuthTab.login),
+                onTap: enabled
+                    ? () {
+                        ref
+                            .read(authTabProvider.notifier)
+                            .selectTab(AuthTab.login);
+                        ref.read(authControllerProvider.notifier).clearError();
+                      }
+                    : null,
                 behavior: HitTestBehavior.opaque,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
@@ -358,9 +470,14 @@ class AuthScreen extends ConsumerWidget {
             ),
             Expanded(
               child: GestureDetector(
-                onTap: () =>
-                    ref.read(authTabProvider.notifier).selectTab(AuthTab.signUp),
-                behavior: HitTestBehavior.opaque,
+                onTap: enabled
+                    ? () {
+                        ref
+                            .read(authTabProvider.notifier)
+                            .selectTab(AuthTab.signUp);
+                        ref.read(authControllerProvider.notifier).clearError();
+                      }
+                    : null,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(
                     vertical: DimenConstants.spacingSmall,
@@ -416,9 +533,15 @@ class AuthScreen extends ConsumerWidget {
   }
 
   Widget _buildTextField({
+    required TextEditingController controller,
+    required FocusNode focusNode,
     required String hint,
     required IconData icon,
     TextInputType keyboardType = TextInputType.text,
+    bool enabled = true,
+    TextInputAction? textInputAction,
+    ValueChanged<String>? onChanged,
+    ValueChanged<String>? onSubmitted,
   }) {
     return Container(
       height: DimenConstants.inputHeight,
@@ -443,7 +566,13 @@ class AuthScreen extends ConsumerWidget {
           const SizedBox(width: DimenConstants.spacingMedium),
           Expanded(
             child: TextField(
+              controller: controller,
+              focusNode: focusNode,
+              enabled: enabled,
               keyboardType: keyboardType,
+              textInputAction: textInputAction,
+              onChanged: onChanged,
+              onSubmitted: onSubmitted,
               style: const TextStyle(
                 fontSize: DimenConstants.fontSizeBody,
                 color: ColorConstants.textHeadline,

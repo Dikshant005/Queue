@@ -3,7 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'constant/color_constants.dart';
 import 'constant/text_constants.dart';
+import 'presentation/auth_screens/auth_screen.dart';
+import 'presentation/auth_screens/providers/auth_provider.dart';
 import 'presentation/splash_screen/splash_screen.dart';
+
+final GlobalKey<NavigatorState> appNavigatorKey = GlobalKey<NavigatorState>();
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,12 +24,24 @@ void main() {
   );
 }
 
-class FlowGuardApp extends StatelessWidget {
+class FlowGuardApp extends ConsumerWidget {
   const FlowGuardApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen<AuthState>(authControllerProvider, (previous, next) {
+      if (previous?.status == AuthStatus.authenticated &&
+          next.status == AuthStatus.unauthenticated &&
+          next.sessionExpiredNotice) {
+        appNavigatorKey.currentState?.pushAndRemoveUntil(
+          MaterialPageRoute(builder: (_) => const AuthScreen()),
+          (route) => false,
+        );
+      }
+    });
+
     return MaterialApp(
+      navigatorKey: appNavigatorKey,
       title: TextConstants.appTitle,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(

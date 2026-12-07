@@ -1,24 +1,31 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/text_constants.dart';
 import '../../location_permission_screen/location_permission_screen.dart';
+import '../providers/auth_provider.dart';
 import '../widgets/otp_envelope_illustration.dart';
 
-class OtpVerificationScreen extends StatefulWidget {
+class OtpVerificationScreen extends ConsumerStatefulWidget {
   final String phoneNumber;
+  final AuthTab authTab;
+  final String? fullName;
 
   const OtpVerificationScreen({
     super.key,
     this.phoneNumber = TextConstants.sampleOtpPhone,
+    this.authTab = AuthTab.login,
+    this.fullName,
   });
 
   @override
-  State<OtpVerificationScreen> createState() => _OtpVerificationScreenState();
+  ConsumerState<OtpVerificationScreen> createState() =>
+      _OtpVerificationScreenState();
 }
 
-class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
+class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
   final List<TextEditingController> _controllers =
       List.generate(6, (_) => TextEditingController());
   final List<FocusNode> _focusNodes = List.generate(6, (_) => FocusNode());
@@ -29,6 +36,11 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   @override
   void initState() {
     super.initState();
+    for (final node in _focusNodes) {
+      node.addListener(() {
+        if (mounted) setState(() {});
+      });
+    }
     _startCountdown();
   }
 
@@ -36,6 +48,10 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     _timer?.cancel();
     setState(() => _resendCountdown = 45);
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
       if (_resendCountdown > 0) {
         setState(() => _resendCountdown--);
       } else {
@@ -56,18 +72,47 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     super.dispose();
   }
 
-  void _onVerify() {
-    // Navigate to Location Permission Screen
+  Future<void> _onVerify() async {
+    FocusScope.of(context).unfocus();
+    final otp = _controllers.map((c) => c.text.trim()).join();
+    final success = await ref.read(authControllerProvider.notifier).verifyOtp(
+          phoneInput: widget.phoneNumber,
+          otp: otp,
+        );
+
+    if (!success || !mounted) return;
+
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => const LocationPermissionScreen(),
       ),
     );
-    // TODO: Verify OTP code with backend Authentication API
+  }
+
+  Future<void> _onResend() async {
+    final success = await ref.read(authControllerProvider.notifier).resendOtp(
+          fallbackTab: widget.authTab,
+          fallbackPhone: widget.phoneNumber,
+          fallbackFullName: widget.fullName,
+        );
+
+    if (!success || !mounted) return;
+
+    _startCountdown();
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('New OTP sent!'),
+        behavior: SnackBarBehavior.floating,
+        duration: Duration(seconds: 1),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
+    final authState = ref.watch(authControllerProvider);
+    final isSubmitting = authState.isSubmitting;
+    final errorMessage = authState.errorMessage;
     final timerString =
         '00:${_resendCountdown.toString().padLeft(2, '0')}';
 
@@ -77,7 +122,12 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: isSubmitting
+              ? null
+              : () {
+                  ref.read(authControllerProvider.notifier).clearError();
+                  Navigator.of(context).pop();
+                },
           icon: const Icon(
             Icons.chevron_left_rounded,
             size: 32,
@@ -128,8 +178,38 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
               // 6 OTP Digit Input Boxes
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(6, (index) => _buildOtpBox(index)),
+                children: List.generate(
+                  6,
+                  (index) => _buildOtpBox(index, enabled: !isSubmitting),
+                ),
               ),
+
+              if (errorMessage != null) ...[
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.error_outline_rounded,
+                      size: 16,
+                      color: Color(0xFFDC2626),
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        errorMessage,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Color(0xFFDC2626),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+
               const SizedBox(height: 28),
 
               // Resend Countdown Timer
@@ -161,22 +241,34 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                 width: double.infinity,
                 height: 54,
                 child: ElevatedButton(
-                  onPressed: _onVerify,
+                  onPressed: isSubmitting ? null : _onVerify,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF0B132B),
+                    disabledBackgroundColor:
+                        const Color(0xFF0B132B).withValues(alpha: 0.7),
                     foregroundColor: Colors.white,
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(27),
                     ),
                   ),
-                  child: const Text(
-                    TextConstants.verifyButton,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                  child: isSubmitting
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.2,
+                            valueColor:
+                                AlwaysStoppedAnimation<Color>(Colors.white),
+                          ),
+                        )
+                      : const Text(
+                          TextConstants.verifyButton,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 20),
@@ -194,25 +286,15 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
                     ),
                   ),
                   GestureDetector(
-                    onTap: _resendCountdown == 0
-                        ? () {
-                            _startCountdown();
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('New OTP sent!'),
-                                behavior: SnackBarBehavior.floating,
-                                duration: Duration(seconds: 1),
-                              ),
-                            );
-                            // TODO: Call backend API to resend OTP
-                          }
+                    onTap: (_resendCountdown == 0 && !isSubmitting)
+                        ? _onResend
                         : null,
                     child: Text(
                       TextConstants.resendButton,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: _resendCountdown == 0
+                        color: (_resendCountdown == 0 && !isSubmitting)
                             ? ColorConstants.primaryBlue
                             : ColorConstants.primaryBlue.withValues(alpha: 0.5),
                       ),
@@ -228,7 +310,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
     );
   }
 
-  Widget _buildOtpBox(int index) {
+  Widget _buildOtpBox(int index, {bool enabled = true}) {
     return Container(
       width: 46,
       height: 52,
@@ -246,6 +328,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
         child: TextField(
           controller: _controllers[index],
           focusNode: _focusNodes[index],
+          enabled: enabled,
           keyboardType: TextInputType.number,
           textAlign: TextAlign.center,
           maxLength: 1,
@@ -261,6 +344,7 @@ class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
             contentPadding: EdgeInsets.zero,
           ),
           onChanged: (value) {
+            ref.read(authControllerProvider.notifier).clearError();
             if (value.isNotEmpty && index < 5) {
               _focusNodes[index + 1].requestFocus();
             } else if (value.isEmpty && index > 0) {

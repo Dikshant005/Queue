@@ -1,8 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../auth_screens/providers/auth_provider.dart';
 
-/// Provider handling the splash screen display duration before navigating
+/// Restores stored auth session during splash and returns `true` if authenticated.
 final splashLoadingProvider = FutureProvider.autoDispose<bool>((ref) async {
-  await Future.delayed(const Duration(milliseconds: 2800));
-  return true;
+  final results = await Future.wait<dynamic>([
+    Future<void>.delayed(const Duration(milliseconds: 1200)),
+    ref.read(authControllerProvider.notifier).restoreSession(),
+  ]);
+  return results[1] as bool;
 });
 

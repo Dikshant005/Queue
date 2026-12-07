@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
 import '../auth_screens/auth_screen.dart';
+import '../auth_screens/providers/auth_provider.dart';
 import '../help_support_screen/help_support_screen.dart';
 
-class SettingsScreen extends StatelessWidget {
+class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
       appBar: AppBar(
@@ -99,7 +101,7 @@ class SettingsScreen extends StatelessWidget {
             Center(
               child: TextButton.icon(
                 onPressed: () {
-                  _showLogoutConfirmation(context);
+                  _showLogoutConfirmation(context, ref);
                 },
                 icon: const Icon(
                   Icons.logout_rounded,
@@ -133,32 +135,54 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  void _showLogoutConfirmation(BuildContext context) {
+  void _showLogoutConfirmation(BuildContext context, WidgetRef ref) {
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Log Out'),
-        content: const Text('Are you sure you want to log out?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Cancel'),
+      barrierDismissible: false,
+      builder: (ctx) {
+        var isLoggingOut = false;
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Log Out'),
+            content: const Text('Are you sure you want to log out?'),
+            actions: [
+              TextButton(
+                onPressed: isLoggingOut ? null : () => Navigator.of(ctx).pop(),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: isLoggingOut
+                    ? null
+                    : () async {
+                        setDialogState(() => isLoggingOut = true);
+                        await ref
+                            .read(authControllerProvider.notifier)
+                            .logout();
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (context.mounted) {
+                          Navigator.of(context).pushAndRemoveUntil(
+                            MaterialPageRoute(
+                              builder: (_) => const AuthScreen(),
+                            ),
+                            (route) => false,
+                          );
+                        }
+                      },
+                child: isLoggingOut
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Text(
+                        'Log Out',
+                        style: TextStyle(color: Color(0xFFEF4444)),
+                      ),
+              ),
+            ],
           ),
-          TextButton(
-            onPressed: () {
-              Navigator.of(ctx).pop();
-              Navigator.of(context).pushAndRemoveUntil(
-                MaterialPageRoute(builder: (_) => const AuthScreen()),
-                (route) => false,
-              );
-            },
-            child: const Text(
-              'Log Out',
-              style: TextStyle(color: Color(0xFFEF4444)),
-            ),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
