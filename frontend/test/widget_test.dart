@@ -37,11 +37,13 @@ import 'package:flowguard/presentation/your_turn_screen/your_turn_screen.dart';
 import 'package:flowguard/core/location/location_service.dart';
 import 'package:flowguard/core/providers/core_providers.dart';
 import 'package:flowguard/core/storage/token_storage.dart';
+import 'package:flowguard/data/models/appointment_models.dart';
 import 'package:flowguard/data/models/auth_models.dart';
 import 'package:flowguard/data/models/discovery_models.dart';
 import 'package:flowguard/data/models/favorite_models.dart';
 import 'package:flowguard/data/models/home_models.dart';
 import 'package:flowguard/data/models/queue_models.dart';
+import 'package:flowguard/data/repositories/appointment_repository.dart';
 import 'package:flowguard/data/repositories/auth_repository.dart';
 import 'package:flowguard/data/repositories/discovery_repository.dart';
 import 'package:flowguard/data/repositories/favorites_repository.dart';
@@ -580,6 +582,166 @@ class _WidgetTestQueueRepository implements QueueRepository {
       );
 }
 
+class _WidgetTestAppointmentRepository implements AppointmentRepository {
+  static final CustomerAppointmentDto sampleAppointment =
+      CustomerAppointmentDto(
+    id: 'apt-1',
+    bookingNumber: 'APT-20261208-0001',
+    status: AppointmentStatus.confirmed,
+    scheduledStart: DateTime.utc(2026, 12, 9, 4, 30), // 10:00 AM IST
+    scheduledEnd: DateTime.utc(2026, 12, 9, 5, 15),
+    totalPrice: 800,
+    totalDurationMinutes: 45,
+    createdAt: DateTime.utc(2026, 12, 8, 4, 0),
+    branch: const AppointmentBranchDto(
+      id: 'br-1',
+      name: 'Main Branch',
+      address: 'Sector 14',
+      city: 'Dehradun',
+      timezone: 'Asia/Kolkata',
+      business: BusinessSummaryDto(id: 'biz-1', name: 'City Clinic'),
+    ),
+    services: const [
+      AppointmentServiceDetailDto(
+        id: 'as-1',
+        branchServiceId: 'svc-1',
+        serviceId: 'svc-1',
+        name: 'General Consultation',
+        price: 300,
+        durationMinutes: 15,
+        serviceOrder: 0,
+      ),
+      AppointmentServiceDetailDto(
+        id: 'as-2',
+        branchServiceId: 'svc-2',
+        serviceId: 'svc-2',
+        name: 'Dental Checkup',
+        price: 500,
+        durationMinutes: 30,
+        serviceOrder: 1,
+      ),
+    ],
+  );
+
+  @override
+  Future<AppointmentAvailabilityDto> getAvailableSlots({
+    required String branchId,
+    required String date,
+    required List<String> branchServiceIds,
+  }) async {
+    return AppointmentAvailabilityDto(
+      branch: const AppointmentSlotBranchDto(
+        id: 'br-1',
+        name: 'Main Branch',
+        timezone: 'Asia/Kolkata',
+        slotIntervalMinutes: 15,
+        bufferMinutes: 5,
+        bookingCutoffMinutes: 60,
+        maxAdvanceBookingDays: 14,
+      ),
+      date: date,
+      totalDurationMinutes: 45,
+      totalPrice: 800,
+      slots: [
+        AppointmentSlotDto(
+          rawScheduledStart: '2026-12-09T04:30:00.000Z',
+          scheduledStart: DateTime.utc(2026, 12, 9, 4, 30),
+          scheduledEnd: DateTime.utc(2026, 12, 9, 5, 15),
+          totalDurationMinutes: 45,
+          totalPrice: 800,
+          services: const [],
+        ),
+        AppointmentSlotDto(
+          rawScheduledStart: '2026-12-09T05:00:00.000Z',
+          scheduledStart: DateTime.utc(2026, 12, 9, 5, 0),
+          scheduledEnd: DateTime.utc(2026, 12, 9, 5, 45),
+          totalDurationMinutes: 45,
+          totalPrice: 800,
+          services: const [],
+        ),
+      ],
+    );
+  }
+
+  @override
+  Future<BookAppointmentResponseDto> bookAppointment({
+    required String branchId,
+    required List<String> branchServiceIds,
+    required String scheduledStartIso,
+    String? idempotencyKey,
+  }) async =>
+      BookAppointmentResponseDto(appointment: sampleAppointment);
+
+  @override
+  Future<UpcomingAppointmentSummaryDto?> getUpcomingAppointment() async => null;
+
+  @override
+  Future<PaginatedAppointmentsDto> getMyAppointments({
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      PaginatedAppointmentsDto(
+        items: [sampleAppointment],
+        pagination: const PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 1,
+          totalPages: 1,
+          hasNext: false,
+        ),
+      );
+
+  @override
+  Future<PaginatedAppointmentsDto> getMyAppointmentHistory({
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const PaginatedAppointmentsDto(
+        items: [],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+          hasNext: false,
+        ),
+      );
+
+  @override
+  Future<CustomerAppointmentDto> getAppointmentDetail(
+    String appointmentId,
+  ) async =>
+      sampleAppointment;
+
+  @override
+  Future<CustomerAppointmentDto> cancelAppointment({
+    required String appointmentId,
+    String? reason,
+    String? notes,
+  }) async =>
+      CustomerAppointmentDto(
+        id: sampleAppointment.id,
+        bookingNumber: sampleAppointment.bookingNumber,
+        status: AppointmentStatus.cancelled,
+        scheduledStart: sampleAppointment.scheduledStart,
+        scheduledEnd: sampleAppointment.scheduledEnd,
+        totalPrice: sampleAppointment.totalPrice,
+        totalDurationMinutes: sampleAppointment.totalDurationMinutes,
+        cancellationReason: reason,
+        cancellationNotes: notes,
+        cancelledAt: DateTime.utc(2026, 12, 8, 6, 0),
+        branch: sampleAppointment.branch,
+        services: sampleAppointment.services,
+      );
+
+  @override
+  Future<CustomerAppointmentDto> rescheduleAppointment({
+    required String appointmentId,
+    required String scheduledStartIso,
+  }) async =>
+      sampleAppointment;
+}
+
 void main() {
   testWidgets('SplashScreen displays FlowGuard branding and tagline',
       (WidgetTester tester) async {
@@ -842,14 +1004,26 @@ void main() {
   testWidgets(
       'ActivityScreen renders appointments, tabs, and switches between Upcoming and Past',
       (WidgetTester tester) async {
+    late ProviderContainer container;
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: ActivityScreen(),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
+          appointmentRepositoryProvider
+              .overrideWithValue(_WidgetTestAppointmentRepository()),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const MaterialApp(home: ActivityScreen());
+          },
         ),
       ),
     );
-    await tester.pump();
+    await container.read(authControllerProvider.notifier).restoreSession();
+    await tester.pumpAndSettle();
 
     // 1. Header
     expect(find.text(TextConstants.myAppointments), findsOneWidget);
@@ -858,20 +1032,12 @@ void main() {
     expect(find.text(TextConstants.tabUpcoming), findsOneWidget);
     expect(find.text(TextConstants.tabPast), findsOneWidget);
 
-    // 3. Upcoming Appointment 1
-    expect(find.text(TextConstants.dentalCareTitle), findsOneWidget);
-    expect(find.text(TextConstants.sampleAppointmentDentalTime), findsOneWidget);
-    expect(find.text(TextConstants.sampleBusinessName), findsOneWidget);
+    // 3. Upcoming Appointment from repository
+    expect(find.text('General Consultation, Dental Checkup'), findsOneWidget);
+    expect(find.text('#APT-20261208-0001'), findsOneWidget);
+    expect(find.text(TextConstants.viewDetailsWithArrow), findsOneWidget);
 
-    // 4. Upcoming Appointment 2
-    expect(find.text(TextConstants.generalCheckupTitle), findsOneWidget);
-    expect(find.text(TextConstants.sampleAppointmentGeneralTime), findsOneWidget);
-    expect(find.text(TextConstants.sampleClinicLifeCare), findsOneWidget);
-
-    // 5. View Details Buttons
-    expect(find.text(TextConstants.viewDetailsWithArrow), findsNWidgets(2));
-
-    // 6. Switch to "Past" tab
+    // 4. Switch to "Past" tab
     await tester.tap(find.text(TextConstants.tabPast));
     await tester.pumpAndSettle();
 
@@ -879,7 +1045,6 @@ void main() {
     expect(find.text(TextConstants.noAppointmentsTitle), findsOneWidget);
     expect(find.text(TextConstants.noAppointmentsSubtitle), findsOneWidget);
     expect(find.text(TextConstants.exploreClinicsButton), findsOneWidget);
-    expect(find.text(TextConstants.dentalCareTitle), findsNothing);
   });
 
   testWidgets('ProfileScreen renders user info and all menu options',
@@ -1101,17 +1266,29 @@ void main() {
   testWidgets(
       'SelectServices -> BookAppointment -> AppointmentBooked flow works end-to-end',
       (WidgetTester tester) async {
+    late ProviderContainer container;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
           discoveryRepositoryProvider
               .overrideWithValue(_WidgetTestDiscoveryRepository()),
+          appointmentRepositoryProvider
+              .overrideWithValue(_WidgetTestAppointmentRepository()),
         ],
-        child: const MaterialApp(
-          home: SelectServicesScreen(branchId: 'br-1'),
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const MaterialApp(
+              home: SelectServicesScreen(branchId: 'br-1'),
+            );
+          },
         ),
       ),
     );
+    await container.read(authControllerProvider.notifier).restoreSession();
     await tester.pumpAndSettle();
 
     // 1. Select Services Screen
@@ -1131,8 +1308,10 @@ void main() {
     // 2. Book Appointment Screen
     expect(find.text(TextConstants.bookAppointmentTitle), findsOneWidget);
     expect(find.text(TextConstants.availableSlotsTitle), findsOneWidget);
-    expect(find.text('Wed'), findsOneWidget);
     expect(find.text('10:00 AM'), findsOneWidget);
+
+    await tester.tap(find.text('10:00 AM'));
+    await tester.pump();
 
     // Tap "Continue"
     await tester.tap(find.text(TextConstants.continueButton));
@@ -1140,6 +1319,7 @@ void main() {
 
     // 3. Appointment Booked Screen
     expect(find.text(TextConstants.appointmentBookedTitle), findsOneWidget);
+    expect(find.text('Booking #APT-20261208-0001'), findsOneWidget);
     expect(find.text(TextConstants.viewAppointmentButton), findsOneWidget);
   });
 
@@ -1372,49 +1552,87 @@ void main() {
 
   testWidgets('AppointmentDetailsScreen renders confirmed hero card, info and action buttons',
       (WidgetTester tester) async {
+    late ProviderContainer container;
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: AppointmentDetailsScreen(),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
+          appointmentRepositoryProvider
+              .overrideWithValue(_WidgetTestAppointmentRepository()),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const MaterialApp(
+              home: AppointmentDetailsScreen(appointmentId: 'apt-1'),
+            );
+          },
         ),
       ),
     );
-    await tester.pump();
+    await container.read(authControllerProvider.notifier).restoreSession();
+    await tester.pumpAndSettle();
 
     expect(find.text(TextConstants.appointmentDetailsTitle), findsOneWidget);
     expect(find.text(TextConstants.statusConfirmed), findsOneWidget);
-    expect(find.text(TextConstants.dentalConsultationTitle), findsOneWidget);
-    expect(find.text(TextConstants.appointmentDateSample), findsOneWidget);
-    expect(find.text(TextConstants.appointmentTimeSample), findsOneWidget);
-    expect(find.text(TextConstants.sampleBookingId), findsOneWidget);
+    expect(find.text('General Consultation, Dental Checkup'), findsOneWidget);
+    expect(find.text('APT-20261208-0001'), findsOneWidget);
     expect(find.text(TextConstants.rescheduleButton), findsOneWidget);
     expect(find.text(TextConstants.cancelAppointmentButton), findsOneWidget);
   });
 
   testWidgets('RescheduleAppointmentScreen renders dates, slots, and confirm action',
       (WidgetTester tester) async {
+    late ProviderContainer container;
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: RescheduleAppointmentScreen(),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
+          appointmentRepositoryProvider
+              .overrideWithValue(_WidgetTestAppointmentRepository()),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return MaterialApp(
+              home: RescheduleAppointmentScreen(
+                appointment:
+                    _WidgetTestAppointmentRepository.sampleAppointment,
+              ),
+            );
+          },
         ),
       ),
     );
-    await tester.pump();
+    await container.read(authControllerProvider.notifier).restoreSession();
+    await tester.pumpAndSettle();
 
     expect(find.text(TextConstants.rescheduleTitle), findsOneWidget);
     expect(find.text(TextConstants.selectDateTitle), findsOneWidget);
-    expect(find.text('Wed'), findsOneWidget);
     expect(find.text(TextConstants.availableSlotsTitle), findsOneWidget);
+    expect(find.text('10:00 AM – 10:45 AM'), findsOneWidget);
     expect(find.text(TextConstants.confirmRescheduleButton), findsOneWidget);
   });
 
   testWidgets('CancelAppointmentScreen renders confirmation headline and inputs',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
+          appointmentRepositoryProvider
+              .overrideWithValue(_WidgetTestAppointmentRepository()),
+        ],
         child: MaterialApp(
-          home: CancelAppointmentScreen(),
+          home: CancelAppointmentScreen(
+            appointment: _WidgetTestAppointmentRepository.sampleAppointment,
+          ),
         ),
       ),
     );
@@ -1429,9 +1647,22 @@ void main() {
   testWidgets('AppointmentCancelledScreen renders success badge, preview, and done button',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
+      ProviderScope(
         child: MaterialApp(
-          home: AppointmentCancelledScreen(),
+          home: AppointmentCancelledScreen(
+            appointment: CustomerAppointmentDto(
+              id: 'apt-1',
+              bookingNumber: 'APT-20261208-0001',
+              status: AppointmentStatus.cancelled,
+              scheduledStart: DateTime.utc(2026, 12, 9, 4, 30),
+              scheduledEnd: DateTime.utc(2026, 12, 9, 5, 15),
+              totalPrice: 800,
+              totalDurationMinutes: 45,
+              branch: _WidgetTestAppointmentRepository.sampleAppointment.branch,
+              services:
+                  _WidgetTestAppointmentRepository.sampleAppointment.services,
+            ),
+          ),
         ),
       ),
     );
@@ -1439,7 +1670,7 @@ void main() {
 
     expect(find.text(TextConstants.appointmentCancelledTitle), findsOneWidget);
     expect(find.text(TextConstants.appointmentCancelledSubtitle), findsOneWidget);
-    expect(find.text(TextConstants.dentalConsultationTitle), findsOneWidget);
+    expect(find.text('General Consultation, Dental Checkup'), findsOneWidget);
     expect(find.text(TextConstants.doneButton), findsOneWidget);
     expect(find.text(TextConstants.viewAppointmentsLink), findsOneWidget);
   });

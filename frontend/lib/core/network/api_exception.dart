@@ -208,6 +208,29 @@ class ApiException implements Exception {
       'LANE_UNAVAILABLE': 'Queue lane is currently unavailable.',
       'LANE_PAUSED': 'This queue lane is temporarily paused.',
       'CAPACITY_LIMIT_REACHED': 'Queue lane is currently at full capacity.',
+      'APPOINTMENT_NOT_FOUND': 'Appointment could not be found.',
+      'APPOINTMENTS_NOT_ENABLED':
+          'Appointments are not enabled for this branch right now.',
+      'APPOINTMENT_SERVICE_UNAVAILABLE':
+          'One or more selected services are unavailable for appointments.',
+      'OUTSIDE_BOOKING_WINDOW':
+          'The selected date is outside this branch booking window.',
+      'BOOKING_CUTOFF_PASSED':
+          'The booking cutoff time for this slot has passed.',
+      'OUTSIDE_OPERATING_HOURS':
+          'Selected time is outside the branch operating hours.',
+      'INVALID_SLOT_ALIGNMENT':
+          'Selected time does not match an available slot.',
+      'SLOT_UNAVAILABLE':
+          'This time slot is no longer available. Please pick another.',
+      'APPOINTMENT_ALREADY_CHECKED_IN':
+          'This appointment is already linked to a queue entry and can no longer be changed.',
+      'INVALID_APPOINTMENT_STATUS':
+          'This appointment cannot be updated in its current status.',
+      'CANCELLATION_CUTOFF_PASSED':
+          'The cancellation cutoff time for this appointment has passed.',
+      'RESCHEDULING_CUTOFF_PASSED':
+          'The rescheduling cutoff time for this appointment has passed.',
       'INTERNAL_SERVER_ERROR':
           'Something went wrong on our side. Please try again.',
     };

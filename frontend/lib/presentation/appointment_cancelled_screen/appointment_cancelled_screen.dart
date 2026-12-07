@@ -1,27 +1,46 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constant/asset_constants.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
+import '../../core/utils/branch_time.dart';
+import '../../data/models/appointment_models.dart';
+import '../home_screen/home_screen.dart';
+import '../home_screen/providers/home_nav_provider.dart';
 
-class AppointmentCancelledScreen extends StatelessWidget {
-  final String serviceTitle;
-  final String clinicName;
-  final String appointmentDateTime;
+class AppointmentCancelledScreen extends ConsumerWidget {
+  final CustomerAppointmentDto? appointment;
+  final String? serviceTitle;
+  final String? clinicName;
+  final String? appointmentDateTime;
 
   const AppointmentCancelledScreen({
     super.key,
-    this.serviceTitle = TextConstants.dentalConsultationTitle,
-    this.clinicName = TextConstants.sampleBusinessName,
-    this.appointmentDateTime = 'Wed, 26 Nov • 10:00 AM',
+    this.appointment,
+    this.serviceTitle,
+    this.clinicName,
+    this.appointmentDateTime,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appt = appointment;
+    final resolvedTitle =
+        appt?.servicesTitle ?? serviceTitle ?? 'Cancelled Appointment';
+    final resolvedClinic = appt != null
+        ? '${appt.branch.business.name} • #${appt.bookingNumber}'
+        : (clinicName ?? '');
+    final resolvedDateTime = appt != null
+        ? BranchTimeHelper.formatShortDateTime(
+            appt.scheduledStart,
+            appt.branch.timezone,
+          )
+        : (appointmentDateTime ?? '');
+
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
       body: Stack(
         children: [
-          // Top-right blue wave graphic matching mockup
           Positioned(
             top: 0,
             right: 0,
@@ -34,15 +53,12 @@ class AppointmentCancelledScreen extends StatelessWidget {
               ),
             ),
           ),
-
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Column(
                 children: [
                   const Spacer(flex: 3),
-
-                  // Celebration / Green Checkmark Badge
                   Container(
                     width: 84,
                     height: 84,
@@ -65,10 +81,7 @@ class AppointmentCancelledScreen extends StatelessWidget {
                       ),
                     ),
                   ),
-
                   const SizedBox(height: 28),
-
-                  // Title: "Appointment Cancelled!"
                   const Text(
                     TextConstants.appointmentCancelledTitle,
                     style: TextStyle(
@@ -79,10 +92,7 @@ class AppointmentCancelledScreen extends StatelessWidget {
                     ),
                     textAlign: TextAlign.center,
                   ),
-
                   const SizedBox(height: 10),
-
-                  // Subtitle
                   const Text(
                     TextConstants.appointmentCancelledSubtitle,
                     style: TextStyle(
@@ -92,10 +102,7 @@ class AppointmentCancelledScreen extends StatelessWidget {
                     ),
                     textAlign: TextAlign.center,
                   ),
-
                   const SizedBox(height: 32),
-
-                  // Appointment Mini Preview Card
                   Container(
                     width: double.infinity,
                     padding: const EdgeInsets.all(14),
@@ -130,41 +137,42 @@ class AppointmentCancelledScreen extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                serviceTitle,
+                                resolvedTitle,
                                 style: const TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
                                   color: ColorConstants.textHeadline,
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                appointmentDateTime,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Color(0xFF64748B),
+                              if (resolvedDateTime.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  resolvedDateTime,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFF64748B),
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 1),
-                              Text(
-                                clinicName,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: Color(0xFF94A3B8),
+                              ],
+                              if (resolvedClinic.isNotEmpty) ...[
+                                const SizedBox(height: 1),
+                                Text(
+                                  resolvedClinic,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: Color(0xFF94A3B8),
+                                  ),
                                 ),
-                              ),
+                              ],
                             ],
                           ),
                         ),
                       ],
                     ),
                   ),
-
                   const Spacer(flex: 4),
-
-                  // "Done" Capsule Button
                   SizedBox(
                     width: double.infinity,
                     height: 54,
@@ -190,11 +198,15 @@ class AppointmentCancelledScreen extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-
-                  // "View Appointments" text button
                   GestureDetector(
                     onTap: () {
-                      Navigator.of(context).popUntil((r) => r.isFirst);
+                      ref
+                          .read(homeNavProvider.notifier)
+                          .selectTab(HomeNavTab.activity);
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute(builder: (_) => const HomeScreen()),
+                        (r) => false,
+                      );
                     },
                     child: const Text(
                       TextConstants.viewAppointmentsLink,
@@ -215,4 +227,3 @@ class AppointmentCancelledScreen extends StatelessWidget {
     );
   }
 }
-

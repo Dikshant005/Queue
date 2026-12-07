@@ -2,21 +2,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
+import '../../core/utils/branch_time.dart';
+import '../../data/models/appointment_models.dart';
+import '../appointment_details_screen/appointment_details_screen.dart';
 import '../home_screen/home_screen.dart';
 import '../home_screen/providers/home_nav_provider.dart';
 
 class AppointmentBookedScreen extends ConsumerWidget {
-  final String businessName;
-  final String appointmentDateTime;
+  final CustomerAppointmentDto? appointment;
+  final String? businessName;
+  final String? appointmentDateTime;
 
   const AppointmentBookedScreen({
     super.key,
-    this.businessName = TextConstants.sampleBusinessName,
-    this.appointmentDateTime = TextConstants.sampleBookedDate,
+    this.appointment,
+    this.businessName,
+    this.appointmentDateTime,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final appt = appointment;
+    final resolvedBusiness = appt != null && appt.branch.business.name.isNotEmpty
+        ? '${appt.branch.business.name} • ${appt.branch.name}'
+        : (businessName ?? 'Confirmed Appointment');
+    final resolvedDateTime = appt != null
+        ? BranchTimeHelper.formatShortDateTime(
+            appt.scheduledStart,
+            appt.branch.timezone,
+          )
+        : (appointmentDateTime ?? '');
+
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
       body: SafeArea(
@@ -25,12 +41,8 @@ class AppointmentBookedScreen extends ConsumerWidget {
           child: Column(
             children: [
               const Spacer(flex: 3),
-
-              // Green Checkmark with City Skyline Backdrop Illustration
               _buildSuccessIllustration(),
               const SizedBox(height: 32),
-
-              // Title
               const Text(
                 TextConstants.appointmentBookedTitle,
                 style: TextStyle(
@@ -42,21 +54,21 @@ class AppointmentBookedScreen extends ConsumerWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 10),
-
-              // Subtitle
-              const Text(
-                TextConstants.appointmentBookedSubtitle,
+              Text(
+                appt != null
+                    ? 'Booking #${appt.bookingNumber}'
+                    : TextConstants.appointmentBookedSubtitle,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                  color: Color(0xFF64748B),
+                  fontWeight: appt != null ? FontWeight.w700 : FontWeight.w500,
+                  color: appt != null
+                      ? ColorConstants.primaryBlue
+                      : const Color(0xFF64748B),
                   height: 1.45,
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 36),
-
-              // Appointment Summary Preview Card
+              const SizedBox(height: 28),
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
@@ -76,7 +88,6 @@ class AppointmentBookedScreen extends ConsumerWidget {
                 ),
                 child: Row(
                   children: [
-                    // Blue Clinic Icon Container
                     Container(
                       width: 44,
                       height: 44,
@@ -93,34 +104,42 @@ class AppointmentBookedScreen extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: 14),
-
-                    // Clinic Name & Scheduled Date
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            businessName,
+                            resolvedBusiness,
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: ColorConstants.textHeadline,
                             ),
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            appointmentDateTime,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w500,
-                              color: Color(0xFF64748B),
+                          if (resolvedDateTime.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              resolvedDateTime,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w500,
+                                color: Color(0xFF64748B),
+                              ),
                             ),
-                          ),
+                          ],
+                          if (appt != null && appt.services.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              appt.servicesTitle,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: ColorConstants.textLight,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),
-
-                    // Chevron
                     const Icon(
                       Icons.chevron_right_rounded,
                       color: ColorConstants.textLight,
@@ -129,23 +148,28 @@ class AppointmentBookedScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-
               const Spacer(flex: 3),
-
-              // "View Appointment" Action Button
               SizedBox(
                 width: double.infinity,
                 height: 54,
                 child: ElevatedButton(
                   onPressed: () {
-                    // Switch bottom nav to Activity Tab & Navigate to HomeScreen
-                    ref.read(homeNavProvider.notifier).selectTab(HomeNavTab.activity);
-                    Navigator.of(context).pushAndRemoveUntil(
-                      MaterialPageRoute(
-                        builder: (_) => const HomeScreen(),
-                      ),
-                      (route) => false,
-                    );
+                    if (appt != null && appt.id.isNotEmpty) {
+                      Navigator.of(context).pushReplacement(
+                        MaterialPageRoute(
+                          builder: (_) =>
+                              AppointmentDetailsScreen(appointmentId: appt.id),
+                        ),
+                      );
+                    } else {
+                      ref
+                          .read(homeNavProvider.notifier)
+                          .selectTab(HomeNavTab.activity);
+                      Navigator.of(context).pushAndRemoveUntil(
+                        MaterialPageRoute(builder: (_) => const HomeScreen()),
+                        (route) => false,
+                      );
+                    }
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF0B132B),
@@ -164,7 +188,18 @@ class AppointmentBookedScreen extends ConsumerWidget {
                   ),
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () {
+                  ref.read(homeNavProvider.notifier).selectTab(HomeNavTab.home);
+                  Navigator.of(context).pushAndRemoveUntil(
+                    MaterialPageRoute(builder: (_) => const HomeScreen()),
+                    (route) => false,
+                  );
+                },
+                child: const Text('Back to Home'),
+              ),
+              const SizedBox(height: 12),
             ],
           ),
         ),
@@ -179,7 +214,6 @@ class AppointmentBookedScreen extends ConsumerWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // Background soft cloud bubble
           Container(
             width: 150,
             height: 90,
@@ -212,8 +246,6 @@ class AppointmentBookedScreen extends ConsumerWidget {
               ),
             ),
           ),
-
-          // Large Green Checkmark Circle
           Container(
             width: 68,
             height: 68,
@@ -239,4 +271,3 @@ class AppointmentBookedScreen extends ConsumerWidget {
     );
   }
 }
-

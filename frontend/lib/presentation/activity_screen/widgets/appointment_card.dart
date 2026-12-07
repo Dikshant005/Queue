@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/text_constants.dart';
+import '../../../core/utils/branch_time.dart';
+import '../../../data/models/appointment_models.dart';
 import '../../appointment_details_screen/appointment_details_screen.dart';
-import '../providers/activity_provider.dart';
 
 class AppointmentCard extends StatelessWidget {
-  final AppointmentItem appointment;
+  final CustomerAppointmentDto appointment;
 
   const AppointmentCard({
     super.key,
@@ -14,6 +15,25 @@ class AppointmentCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final formattedDateTime = BranchTimeHelper.formatShortDateTime(
+      appointment.scheduledStart,
+      appointment.branch.timezone,
+    );
+    final statusBg = switch (appointment.status) {
+      AppointmentStatus.confirmed => const Color(0xFFDCFCE7),
+      AppointmentStatus.completed => const Color(0xFFEFF6FF),
+      AppointmentStatus.cancelled => const Color(0xFFF1F5F9),
+      AppointmentStatus.noShow => const Color(0xFFFEE2E2),
+      AppointmentStatus.unknown => const Color(0xFFF1F5F9),
+    };
+    final statusFg = switch (appointment.status) {
+      AppointmentStatus.confirmed => const Color(0xFF15803D),
+      AppointmentStatus.completed => ColorConstants.primaryBlue,
+      AppointmentStatus.cancelled => const Color(0xFF475569),
+      AppointmentStatus.noShow => const Color(0xFFB91C1C),
+      AppointmentStatus.unknown => const Color(0xFF475569),
+    };
+
     return Container(
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
@@ -37,7 +57,6 @@ class AppointmentCard extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Leading Icon Container
               Container(
                 width: 52,
                 height: 52,
@@ -45,23 +64,57 @@ class AppointmentCard extends StatelessWidget {
                   color: const Color(0xFFEFF6FF),
                   borderRadius: BorderRadius.circular(16),
                 ),
-                child: Center(
+                child: const Center(
                   child: Icon(
-                    appointment.icon,
+                    Icons.medical_services_rounded,
                     color: ColorConstants.primaryBlue,
                     size: 26,
                   ),
                 ),
               ),
               const SizedBox(width: 14),
-
-              // Title, Date & Clinic Info
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusBg,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            appointment.status.displayLabel,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: statusFg,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '#${appointment.bookingNumber}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: ColorConstants.textLight,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     Text(
-                      appointment.title,
+                      appointment.servicesTitle,
                       style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
@@ -70,25 +123,25 @@ class AppointmentCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      appointment.dateTime,
+                      formattedDateTime,
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                         color: ColorConstants.textBody,
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Row(
                       children: [
                         const Icon(
-                          Icons.badge_outlined,
+                          Icons.storefront_outlined,
                           size: 15,
                           color: ColorConstants.textBody,
                         ),
                         const SizedBox(width: 4),
                         Flexible(
                           child: Text(
-                            appointment.clinicName,
+                            '${appointment.branch.business.name} • ${appointment.branch.name}',
                             style: const TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w500,
@@ -103,33 +156,16 @@ class AppointmentCard extends StatelessWidget {
                   ],
                 ),
               ),
-
-              // Notification Dot Indicator
-              if (appointment.hasNotificationDot)
-                Container(
-                  width: 8,
-                  height: 8,
-                  margin: const EdgeInsets.only(top: 4),
-                  decoration: const BoxDecoration(
-                    color: ColorConstants.primaryBlue,
-                    shape: BoxShape.circle,
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: 14),
-
-          // "View Details →" Pill Button
           Center(
             child: InkWell(
               onTap: () {
                 Navigator.of(context).push(
                   MaterialPageRoute(
-                    builder: (_) => AppointmentDetailsScreen(
-                      serviceTitle: appointment.title,
-                      clinicName: appointment.clinicName,
-                      dateString: appointment.dateTime,
-                    ),
+                    builder: (_) =>
+                        AppointmentDetailsScreen(appointmentId: appointment.id),
                   ),
                 );
               },
@@ -168,4 +204,3 @@ class AppointmentCard extends StatelessWidget {
     );
   }
 }
-

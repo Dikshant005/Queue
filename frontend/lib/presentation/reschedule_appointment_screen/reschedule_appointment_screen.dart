@@ -1,74 +1,103 @@
 import 'package:flutter/material.dart';
-import '../../constant/asset_constants.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
+import '../../core/network/api_exception.dart';
+import '../../core/utils/branch_time.dart';
+import '../../data/models/appointment_models.dart';
+import '../book_appointment_screen/providers/appointment_provider.dart';
 
-class RescheduleDateItem {
-  final String dayName;
-  final String dateNumber;
-  final String monthName;
-
-  const RescheduleDateItem({
-    required this.dayName,
-    required this.dateNumber,
-    required this.monthName,
-  });
-}
-
-class RescheduleAppointmentScreen extends StatefulWidget {
-  final String clinicName;
-  final String rating;
-  final String location;
+class RescheduleAppointmentScreen extends ConsumerStatefulWidget {
+  final CustomerAppointmentDto? appointment;
 
   const RescheduleAppointmentScreen({
     super.key,
-    this.clinicName = TextConstants.sampleBusinessName,
-    this.rating = TextConstants.sampleBusinessRating,
-    this.location = TextConstants.branchMainLocation,
+    this.appointment,
   });
 
   @override
-  State<RescheduleAppointmentScreen> createState() =>
+  ConsumerState<RescheduleAppointmentScreen> createState() =>
       _RescheduleAppointmentScreenState();
 }
 
 class _RescheduleAppointmentScreenState
-    extends State<RescheduleAppointmentScreen> {
-  final List<RescheduleDateItem> _dates = const [
-    RescheduleDateItem(dayName: 'Mon', dateNumber: '24', monthName: 'Nov'),
-    RescheduleDateItem(dayName: 'Tue', dateNumber: '25', monthName: 'Nov'),
-    RescheduleDateItem(dayName: 'Wed', dateNumber: '26', monthName: 'Nov'),
-    RescheduleDateItem(dayName: 'Thu', dateNumber: '27', monthName: 'Nov'),
-    RescheduleDateItem(dayName: 'Fri', dateNumber: '28', monthName: 'Nov'),
-  ];
-
-  final List<String> _slots = const [
-    '9:00 AM – 9:15 AM',
-    '9:15 AM – 9:30 AM',
-    '9:30 AM – 9:45 AM',
-    '9:45 AM – 10:00 AM',
-    '10:00 AM – 10:15 AM',
-  ];
-
-  late int _selectedDateIndex;
-  late int _selectedSlotIndex;
+    extends ConsumerState<RescheduleAppointmentScreen> {
+  late String _selectedDate;
+  late List<String> _dateOptions;
+  String? _knownTimezone;
+  AppointmentSlotDto? _selectedSlot;
 
   @override
   void initState() {
     super.initState();
-    _selectedDateIndex = 2; // Wed 26 default
-    _selectedSlotIndex = 1; // 9:15 AM – 9:30 AM default matching mockup
+    final initialTz = widget.appointment?.branch.timezone;
+    _knownTimezone = initialTz;
+    _dateOptions = BranchTimeHelper.buildAdvanceCalendarDates(
+      branchTimezone: initialTz,
+      maxAdvanceBookingDays: 14,
+    );
+    _selectedDate = _dateOptions.first;
   }
 
-  void _onConfirm() {
-    final selectedDate = _dates[_selectedDateIndex];
-    final selectedSlot = _slots[_selectedSlotIndex];
+  void _syncWindow(AppointmentAvailabilityDto availability) {
+    final tz = availability.branch.timezone;
+    final recomputed = BranchTimeHelper.buildAdvanceCalendarDates(
+      branchTimezone: tz,
+      maxAdvanceBookingDays: availability.branch.maxAdvanceBookingDays,
+    );
+    if (_knownTimezone == tz && recomputed.length == _dateOptions.length) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        _knownTimezone = tz;
+        _dateOptions = recomputed;
+        if (!_dateOptions.contains(_selectedDate)) {
+          _selectedDate = _dateOptions.first;
+          _selectedSlot = null;
+        }
+      });
+    });
+  }
 
+  Future<void> _onConfirm(
+    CustomerAppointmentDto appointment,
+    String? branchTimezone,
+  ) async {
+    final slot = _selectedSlot;
+    if (slot == null) return;
+
+    final updated = await ref
+        .read(appointmentDetailProvider(appointment.id).notifier)
+        .reschedule(
+          scheduledStartUtc: slot.scheduledStart,
+          branchTimezone: branchTimezone,
+        );
+    if (!mounted) return;
+
+    if (updated == null) {
+      // Refresh slots cleanly since failure could be SLOT_UNAVAILABLE; never assume old slot stayed held.
+      ref.invalidate(
+        appointmentSlotsProvider(
+          SlotQueryKey(
+            branchId: appointment.branch.id,
+            date: _selectedDate,
+            branchServiceIds: appointment.orderedBranchServiceIds,
+          ),
+        ),
+      );
+      setState(() => _selectedSlot = null);
+      return;
+    }
+
+    final formatted = BranchTimeHelper.formatShortDateTime(
+      updated.scheduledStart,
+      updated.branch.timezone ?? branchTimezone,
+    );
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          'Appointment rescheduled to ${selectedDate.dayName}, ${selectedDate.dateNumber} ${selectedDate.monthName} at $selectedSlot',
-        ),
+        content: Text('Appointment rescheduled to $formatted'),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 2),
       ),
@@ -78,6 +107,73 @@ class _RescheduleAppointmentScreenState
 
   @override
   Widget build(BuildContext context) {
+    final appt = widget.appointment;
+    if (appt == null || appt.orderedBranchServiceIds.isEmpty) {
+      return Scaffold(
+        backgroundColor: ColorConstants.scaffoldBackground,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(
+              Icons.chevron_left_rounded,
+              size: 32,
+              color: ColorConstants.textHeadline,
+            ),
+          ),
+          title: const Text(
+            TextConstants.rescheduleTitle,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: ColorConstants.textHeadline,
+            ),
+          ),
+        ),
+        body: const Center(
+          child: Text(
+            'Appointment details are required to reschedule.',
+            style: TextStyle(color: ColorConstants.textBody),
+          ),
+        ),
+      );
+    }
+
+    final slotKey = SlotQueryKey(
+      branchId: appt.branch.id,
+      date: _selectedDate,
+      branchServiceIds: appt.orderedBranchServiceIds,
+    );
+    final slotsAsync = ref.watch(appointmentSlotsProvider(slotKey));
+    final detailState = ref.watch(appointmentDetailProvider(appt.id));
+
+    ref.listen<AsyncValue<AppointmentAvailabilityDto>>(
+      appointmentSlotsProvider(slotKey),
+      (previous, next) {
+        final data = next.valueOrNull;
+        if (data != null) {
+          _syncWindow(data);
+          if (_selectedSlot != null) {
+            final stillPresent = data.slots.any(
+              (s) => s.scheduledStart == _selectedSlot!.scheduledStart,
+            );
+            if (!stillPresent && mounted) {
+              setState(() => _selectedSlot = null);
+            }
+          }
+        }
+      },
+    );
+
+    final loaded = slotsAsync.valueOrNull;
+    final tz = loaded?.branch.timezone ?? _knownTimezone;
+    final canConfirm = _selectedSlot != null &&
+        loaded != null &&
+        loaded.slots.any((s) => s.scheduledStart == _selectedSlot!.scheduledStart) &&
+        !detailState.isMutating &&
+        !slotsAsync.isLoading;
+
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
       appBar: AppBar(
@@ -110,8 +206,6 @@ class _RescheduleAppointmentScreenState
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SizedBox(height: 12),
-
-              // Clinic Card Header
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
@@ -124,22 +218,16 @@ class _RescheduleAppointmentScreenState
                 ),
                 child: Row(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.asset(
-                        AssetConstants.lobbyReception,
-                        width: 58,
-                        height: 58,
-                        fit: BoxFit.cover,
-                        errorBuilder: (ctx, err, stack) => Container(
-                          width: 58,
-                          height: 58,
-                          color: const Color(0xFFEFF6FF),
-                          child: const Icon(
-                            Icons.local_hospital_rounded,
-                            color: ColorConstants.primaryBlue,
-                          ),
-                        ),
+                    Container(
+                      width: 52,
+                      height: 52,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEFF6FF),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: const Icon(
+                        Icons.local_hospital_rounded,
+                        color: ColorConstants.primaryBlue,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -148,35 +236,29 @@ class _RescheduleAppointmentScreenState
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.clinicName,
+                            appt.branch.business.name,
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
                               color: ColorConstants.textHeadline,
                             ),
                           ),
-                          const SizedBox(height: 3),
-                          Row(
-                            children: [
-                              const Icon(
-                                Icons.star_rounded,
-                                color: Color(0xFFF59E0B),
-                                size: 16,
-                              ),
-                              const SizedBox(width: 3),
-                              Text(
-                                widget.rating,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: ColorConstants.textHeadline,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           Text(
-                            widget.location,
+                            appt.servicesTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: ColorConstants.primaryBlue,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            '${appt.branch.name} • ${appt.branch.formatLocation()}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
@@ -189,10 +271,27 @@ class _RescheduleAppointmentScreenState
                   ],
                 ),
               ),
-
-              const SizedBox(height: 24),
-
-              // "Select Date"
+              if (detailState.mutationError != null) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Text(
+                    detailState.mutationError!,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFFB91C1C),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 20),
               const Text(
                 TextConstants.selectDateTitle,
                 style: TextStyle(
@@ -202,161 +301,73 @@ class _RescheduleAppointmentScreenState
                 ),
               ),
               const SizedBox(height: 12),
-
-              // Horizontal Date Cards
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(_dates.length, (index) {
-                  final item = _dates[index];
-                  final isSelected = index == _selectedDateIndex;
-
-                  return GestureDetector(
-                    onTap: () => setState(() => _selectedDateIndex = index),
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      width: 58,
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? ColorConstants.primaryBlue
-                            : Colors.white,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: isSelected
-                              ? ColorConstants.primaryBlue
-                              : const Color(0xFFE2E8F0),
-                          width: 1.2,
-                        ),
-                        boxShadow: isSelected
-                            ? const [
-                                BoxShadow(
-                                  color: Color(0x331D61F2),
-                                  blurRadius: 8,
-                                  offset: Offset(0, 4),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Column(
-                        children: [
-                          Text(
-                            item.dayName,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w500,
-                              color: isSelected
-                                  ? Colors.white.withValues(alpha: 0.9)
-                                  : const Color(0xFF64748B),
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            item.dateNumber,
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w800,
-                              color: isSelected
-                                  ? Colors.white
-                                  : ColorConstants.textHeadline,
-                            ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            item.monthName,
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w500,
-                              color: isSelected
-                                  ? Colors.white.withValues(alpha: 0.9)
-                                  : const Color(0xFF94A3B8),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              ),
-
-              const SizedBox(height: 26),
-
-              // "Available Slots"
-              const Text(
-                TextConstants.availableSlotsTitle,
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w800,
-                  color: ColorConstants.textHeadline,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Vertical Slots List
-              Expanded(
-                child: ListView.builder(
-                  physics: const BouncingScrollPhysics(),
-                  itemCount: _slots.length,
+              SizedBox(
+                height: 84,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _dateOptions.length,
+                  separatorBuilder: (_, index) => const SizedBox(width: 10),
                   itemBuilder: (context, index) {
-                    final slot = _slots[index];
-                    final isSelected = index == _selectedSlotIndex;
+                    final dateStr = _dateOptions[index];
+                    final parts = BranchTimeHelper.parseCalendarParts(dateStr);
+                    final isSelected = dateStr == _selectedDate;
 
                     return GestureDetector(
-                      onTap: () => setState(() => _selectedSlotIndex = index),
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
+                      onTap: detailState.isMutating
+                          ? null
+                          : () => setState(() {
+                                _selectedDate = dateStr;
+                                _selectedSlot = null;
+                              }),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        width: 60,
+                        padding: const EdgeInsets.symmetric(vertical: 6),
                         decoration: BoxDecoration(
                           color: isSelected
-                              ? const Color(0xFFEFF6FF)
+                              ? ColorConstants.primaryBlue
                               : Colors.white,
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: isSelected
                                 ? ColorConstants.primaryBlue
                                 : const Color(0xFFE2E8F0),
-                            width: isSelected ? 1.6 : 1.0,
+                            width: 1.2,
                           ),
                         ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Text(
-                              slot,
+                              parts.dayName,
                               style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: isSelected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
                                 color: isSelected
-                                    ? ColorConstants.primaryBlue
+                                    ? Colors.white.withValues(alpha: 0.9)
+                                    : const Color(0xFF64748B),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              parts.dateNumber,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                                color: isSelected
+                                    ? Colors.white
                                     : ColorConstants.textHeadline,
                               ),
                             ),
-                            Container(
-                              width: 20,
-                              height: 20,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
+                            Text(
+                              parts.monthName,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
                                 color: isSelected
-                                    ? ColorConstants.primaryBlue
-                                    : Colors.transparent,
-                                border: Border.all(
-                                  color: isSelected
-                                      ? ColorConstants.primaryBlue
-                                      : const Color(0xFFCBD5E1),
-                                  width: 1.5,
-                                ),
+                                    ? Colors.white.withValues(alpha: 0.9)
+                                    : const Color(0xFF94A3B8),
                               ),
-                              child: isSelected
-                                  ? const Icon(
-                                      Icons.check,
-                                      color: Colors.white,
-                                      size: 13,
-                                    )
-                                  : null,
                             ),
                           ],
                         ),
@@ -365,28 +376,182 @@ class _RescheduleAppointmentScreenState
                   },
                 ),
               ),
+              const SizedBox(height: 22),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    TextConstants.availableSlotsTitle,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: ColorConstants.textHeadline,
+                    ),
+                  ),
+                  if (tz != null && tz.isNotEmpty)
+                    Text(
+                      tz,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: ColorConstants.textLight,
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: slotsAsync.when(
+                  loading: () =>
+                      const Center(child: CircularProgressIndicator()),
+                  error: (error, _) {
+                    final message = error is ApiException
+                        ? error.message
+                        : 'Unable to load available slots.';
+                    return Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            message,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                color: ColorConstants.textBody),
+                          ),
+                          const SizedBox(height: 12),
+                          ElevatedButton(
+                            onPressed: () =>
+                                ref.invalidate(appointmentSlotsProvider(slotKey)),
+                            child: const Text('Retry'),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                  data: (availability) {
+                    if (availability.slots.isEmpty) {
+                      return const Center(
+                        child: Text(
+                          'No available slots on this date.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: ColorConstants.textBody),
+                        ),
+                      );
+                    }
 
-              // "Confirm Reschedule" Capsule Button
+                    return ListView.builder(
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: availability.slots.length,
+                      itemBuilder: (context, index) {
+                        final slot = availability.slots[index];
+                        final isSelected = _selectedSlot?.scheduledStart ==
+                            slot.scheduledStart;
+                        final label = BranchTimeHelper.formatTimeRange(
+                          slot.scheduledStart,
+                          slot.scheduledEnd,
+                          availability.branch.timezone,
+                        );
+
+                        return GestureDetector(
+                          onTap: detailState.isMutating
+                              ? null
+                              : () => setState(() => _selectedSlot = slot),
+                          child: Container(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? const Color(0xFFEFF6FF)
+                                  : Colors.white,
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: isSelected
+                                    ? ColorConstants.primaryBlue
+                                    : const Color(0xFFE2E8F0),
+                                width: isSelected ? 1.6 : 1.0,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: isSelected
+                                        ? ColorConstants.primaryBlue
+                                        : ColorConstants.textHeadline,
+                                  ),
+                                ),
+                                Container(
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: isSelected
+                                        ? ColorConstants.primaryBlue
+                                        : Colors.transparent,
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? ColorConstants.primaryBlue
+                                          : const Color(0xFFCBD5E1),
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: isSelected
+                                      ? const Icon(
+                                          Icons.check,
+                                          color: Colors.white,
+                                          size: 13,
+                                        )
+                                      : null,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
               SizedBox(
                 width: double.infinity,
                 height: 54,
                 child: ElevatedButton(
-                  onPressed: _onConfirm,
+                  onPressed: canConfirm ? () => _onConfirm(appt, tz) : null,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF0B132B),
+                    disabledBackgroundColor: const Color(0xFFE2E8F0),
                     foregroundColor: Colors.white,
+                    disabledForegroundColor: const Color(0xFF64748B),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(27),
                     ),
                   ),
-                  child: const Text(
-                    TextConstants.confirmRescheduleButton,
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
+                  child: detailState.isMutating
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2.5,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text(
+                          TextConstants.confirmRescheduleButton,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                 ),
               ),
               const SizedBox(height: 18),
@@ -397,4 +562,3 @@ class _RescheduleAppointmentScreenState
     );
   }
 }
-

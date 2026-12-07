@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../constant/text_constants.dart';
+import '../../appointment_details_screen/appointment_details_screen.dart';
 import '../providers/home_nav_provider.dart';
 import '../providers/home_provider.dart';
 
@@ -13,8 +14,18 @@ class UpcomingAppointmentCard extends ConsumerWidget {
     if (dt == null) return '';
     final local = dt.toLocal();
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     final hour12 = local.hour % 12 == 0 ? 12 : local.hour % 12;
     final min = local.minute.toString().padLeft(2, '0');
@@ -31,7 +42,7 @@ class UpcomingAppointmentCard extends ConsumerWidget {
     }
 
     final serviceLabel = appointment.services.isNotEmpty
-        ? appointment.services.first.name
+        ? appointment.services.map((s) => s.name).join(', ')
         : appointment.businessName;
     final dateLabel = _formatDateTime(appointment.scheduledStart);
     final summaryLine = dateLabel.isNotEmpty
@@ -40,7 +51,16 @@ class UpcomingAppointmentCard extends ConsumerWidget {
 
     return InkWell(
       onTap: () {
-        ref.read(homeNavProvider.notifier).selectTab(HomeNavTab.activity);
+        if (appointment.id.isNotEmpty) {
+          Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) =>
+                  AppointmentDetailsScreen(appointmentId: appointment.id),
+            ),
+          );
+        } else {
+          ref.read(homeNavProvider.notifier).selectTab(HomeNavTab.activity);
+        }
       },
       borderRadius: BorderRadius.circular(DimenConstants.radiusCard),
       child: Container(
@@ -65,13 +85,14 @@ class UpcomingAppointmentCard extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            // Calendar Icon Container
             Container(
               width: 44,
               height: 44,
               decoration: BoxDecoration(
                 color: ColorConstants.inputBackground,
-                borderRadius: BorderRadius.circular(DimenConstants.radiusMedium - 4),
+                borderRadius: BorderRadius.circular(
+                  DimenConstants.radiusMedium - 4,
+                ),
                 border: Border.all(
                   color: ColorConstants.inputBorder.withValues(alpha: 0.6),
                   width: 1.0,
@@ -83,22 +104,38 @@ class UpcomingAppointmentCard extends ConsumerWidget {
                 color: ColorConstants.textHeadline,
               ),
             ),
-
             const SizedBox(width: DimenConstants.spacingMedium),
-
-            // Appointment Info Column
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
-                    TextConstants.upcomingAppointment,
-                    style: TextStyle(
-                      fontSize: DimenConstants.fontSizeBody,
-                      fontWeight: FontWeight.w700,
-                      color: ColorConstants.textHeadline,
-                    ),
+                  Row(
+                    children: [
+                      const Text(
+                        TextConstants.upcomingAppointment,
+                        style: TextStyle(
+                          fontSize: DimenConstants.fontSizeBody,
+                          fontWeight: FontWeight.w700,
+                          color: ColorConstants.textHeadline,
+                        ),
+                      ),
+                      if (appointment.bookingNumber.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '#${appointment.bookingNumber}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: ColorConstants.primaryBlue,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 3),
                   Text(
@@ -114,8 +151,6 @@ class UpcomingAppointmentCard extends ConsumerWidget {
                 ],
               ),
             ),
-
-            // Chevron Indicator
             const Icon(
               Icons.chevron_right_rounded,
               size: 22,
@@ -127,4 +162,3 @@ class UpcomingAppointmentCard extends ConsumerWidget {
     );
   }
 }
-

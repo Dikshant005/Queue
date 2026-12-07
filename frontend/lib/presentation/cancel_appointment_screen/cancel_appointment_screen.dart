@@ -1,26 +1,27 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
+import '../../core/utils/branch_time.dart';
+import '../../data/models/appointment_models.dart';
 import '../appointment_cancelled_screen/appointment_cancelled_screen.dart';
+import '../book_appointment_screen/providers/appointment_provider.dart';
 
-class CancelAppointmentScreen extends StatefulWidget {
-  final String serviceTitle;
-  final String clinicName;
-  final String appointmentDateTime;
+class CancelAppointmentScreen extends ConsumerStatefulWidget {
+  final CustomerAppointmentDto? appointment;
 
   const CancelAppointmentScreen({
     super.key,
-    this.serviceTitle = TextConstants.dentalConsultationTitle,
-    this.clinicName = TextConstants.sampleBusinessName,
-    this.appointmentDateTime = 'Wed, 26 Nov • 10:00 AM',
+    this.appointment,
   });
 
   @override
-  State<CancelAppointmentScreen> createState() =>
+  ConsumerState<CancelAppointmentScreen> createState() =>
       _CancelAppointmentScreenState();
 }
 
-class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
+class _CancelAppointmentScreenState
+    extends ConsumerState<CancelAppointmentScreen> {
   String? _selectedReason;
   final TextEditingController _notesController = TextEditingController();
 
@@ -28,7 +29,7 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
     'Change of plans',
     'Booked by mistake',
     'Found another provider',
-    'Doctor not available',
+    'Schedule conflict',
     'Personal emergency',
     'Other reason',
   ];
@@ -39,13 +40,45 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
     super.dispose();
   }
 
-  void _onConfirmCancellation() {
-    Navigator.of(context).push(
+  Future<void> _onTapCancel(CustomerAppointmentDto appointment) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Confirm Cancellation'),
+        content: const Text(
+          'Are you sure you want to cancel this appointment? This action cannot be undone.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep Appointment'),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0B132B),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('Confirm Cancel'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    final notes = _notesController.text.trim();
+    final updated = await ref
+        .read(appointmentDetailProvider(appointment.id).notifier)
+        .cancel(
+          reason: _selectedReason,
+          notes: notes.isEmpty ? null : notes,
+        );
+    if (updated == null || !mounted) return;
+
+    Navigator.of(context).pushReplacement(
       MaterialPageRoute(
         builder: (_) => AppointmentCancelledScreen(
-          serviceTitle: widget.serviceTitle,
-          clinicName: widget.clinicName,
-          appointmentDateTime: widget.appointmentDateTime,
+          appointment: updated,
         ),
       ),
     );
@@ -53,6 +86,46 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final appt = widget.appointment;
+
+    if (appt == null || appt.id.isEmpty) {
+      return Scaffold(
+        backgroundColor: ColorConstants.scaffoldBackground,
+        appBar: AppBar(
+          backgroundColor: Colors.transparent,
+          elevation: 0,
+          leading: IconButton(
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(
+              Icons.chevron_left_rounded,
+              size: 32,
+              color: ColorConstants.textHeadline,
+            ),
+          ),
+          title: const Text(
+            TextConstants.cancelAppointmentTitle,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+              color: ColorConstants.textHeadline,
+            ),
+          ),
+        ),
+        body: const Center(
+          child: Text(
+            'Appointment details are required to cancel.',
+            style: TextStyle(color: ColorConstants.textBody),
+          ),
+        ),
+      );
+    }
+
+    final detailState = ref.watch(appointmentDetailProvider(appt.id));
+    final dateTimeLabel = BranchTimeHelper.formatShortDateTime(
+      appt.scheduledStart,
+      appt.branch.timezone,
+    );
+
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
       appBar: AppBar(
@@ -86,12 +159,8 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const SizedBox(height: 10),
-
-              // Calendar Icon with Red Cross Badge Illustration
               _buildCancellationIllustration(),
               const SizedBox(height: 20),
-
-              // Headline
               const Text(
                 TextConstants.cancelConfirmationHeadline,
                 textAlign: TextAlign.center,
@@ -104,8 +173,6 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                 ),
               ),
               const SizedBox(height: 6),
-
-              // Warning Caption
               const Text(
                 TextConstants.actionCannotBeUndone,
                 style: TextStyle(
@@ -115,8 +182,6 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                 ),
               ),
               const SizedBox(height: 20),
-
-              // Appointment Mini Preview Card
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(14),
@@ -130,7 +195,6 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                 ),
                 child: Row(
                   children: [
-                    // Tooth / Medical Icon
                     Container(
                       width: 44,
                       height: 44,
@@ -147,14 +211,12 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                       ),
                     ),
                     const SizedBox(width: 14),
-
-                    // Details
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            widget.serviceTitle,
+                            appt.servicesTitle,
                             style: const TextStyle(
                               fontSize: 15,
                               fontWeight: FontWeight.w700,
@@ -163,7 +225,7 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            widget.appointmentDateTime,
+                            dateTimeLabel,
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
@@ -172,7 +234,7 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            widget.clinicName,
+                            '${appt.branch.business.name} • #${appt.bookingNumber}',
                             style: const TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
@@ -185,12 +247,30 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 24),
-
-              // Section: Reason for Cancellation (Optional)
-              Align(
+              if (detailState.mutationError != null) ...[
+                const SizedBox(height: 16),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF2F2),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFFFECACA)),
+                  ),
+                  child: Text(
+                    detailState.mutationError!,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: Color(0xFFB91C1C),
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 22),
+              const Align(
                 alignment: Alignment.centerLeft,
-                child: const Text(
+                child: Text(
                   TextConstants.cancellationReasonLabel,
                   style: TextStyle(
                     fontSize: 14,
@@ -200,8 +280,6 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                 ),
               ),
               const SizedBox(height: 10),
-
-              // Dropdown
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 14),
                 decoration: BoxDecoration(
@@ -240,15 +318,13 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                         ),
                       );
                     }).toList(),
-                    onChanged: (val) {
-                      setState(() => _selectedReason = val);
-                    },
+                    onChanged: detailState.isMutating
+                        ? null
+                        : (val) => setState(() => _selectedReason = val),
                   ),
                 ),
               ),
               const SizedBox(height: 14),
-
-              // Multiline Text Box
               Container(
                 decoration: BoxDecoration(
                   color: const Color(0xFFF8FAFC),
@@ -258,16 +334,20 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                     width: 1,
                   ),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                 child: TextField(
                   controller: _notesController,
+                  enabled: !detailState.isMutating,
                   maxLines: 3,
+                  maxLength: 1000,
                   style: const TextStyle(
                     fontSize: 14,
                     color: ColorConstants.textHeadline,
                   ),
                   decoration: const InputDecoration(
                     border: InputBorder.none,
+                    counterText: '',
                     hintText: TextConstants.tellUsMoreHint,
                     hintStyle: TextStyle(
                       fontSize: 14,
@@ -276,17 +356,16 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                   ),
                 ),
               ),
-              const SizedBox(height: 36),
-
-              // Bottom Action Buttons
+              const SizedBox(height: 32),
               Row(
                 children: [
-                  // Go Back
                   Expanded(
                     child: SizedBox(
                       height: 52,
                       child: OutlinedButton(
-                        onPressed: () => Navigator.of(context).pop(),
+                        onPressed: detailState.isMutating
+                            ? null
+                            : () => Navigator.of(context).pop(),
                         style: OutlinedButton.styleFrom(
                           side: const BorderSide(
                             color: Color(0xFFCBD5E1),
@@ -308,13 +387,13 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                     ),
                   ),
                   const SizedBox(width: 14),
-
-                  // Cancel Appointment
                   Expanded(
                     child: SizedBox(
                       height: 52,
                       child: ElevatedButton(
-                        onPressed: _onConfirmCancellation,
+                        onPressed: detailState.isMutating
+                            ? null
+                            : () => _onTapCancel(appt),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: const Color(0xFF0B132B),
                           foregroundColor: Colors.white,
@@ -323,13 +402,22 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
                             borderRadius: BorderRadius.circular(26),
                           ),
                         ),
-                        child: const Text(
-                          TextConstants.cancelAppointmentButton,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                        child: detailState.isMutating
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Text(
+                                TextConstants.cancelAppointmentButton,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                       ),
                     ),
                   ),
@@ -350,7 +438,6 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          // Background soft blue glow
           Container(
             width: 84,
             height: 84,
@@ -359,13 +446,11 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
               shape: BoxShape.circle,
             ),
           ),
-          // Calendar Icon
           const Icon(
             Icons.calendar_month_rounded,
             color: ColorConstants.primaryBlue,
             size: 58,
           ),
-          // Red Cross Badge
           Positioned(
             right: 14,
             bottom: 12,
@@ -392,4 +477,3 @@ class _CancelAppointmentScreenState extends State<CancelAppointmentScreen> {
     );
   }
 }
-

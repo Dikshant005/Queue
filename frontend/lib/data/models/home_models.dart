@@ -432,6 +432,7 @@ class UpcomingAppointmentSummaryDto {
   final DateTime? scheduledEnd;
   final double totalPrice;
   final int totalDurationMinutes;
+  final String branchId;
   final String branchName;
   final String businessId;
   final String businessName;
@@ -445,6 +446,7 @@ class UpcomingAppointmentSummaryDto {
     this.scheduledEnd,
     required this.totalPrice,
     required this.totalDurationMinutes,
+    this.branchId = '',
     required this.branchName,
     required this.businessId,
     required this.businessName,
@@ -463,6 +465,7 @@ class UpcomingAppointmentSummaryDto {
       scheduledEnd: DateTime.tryParse(json['scheduledEnd']?.toString() ?? ''),
       totalPrice: asNullableDouble(json['totalPrice']) ?? 0,
       totalDurationMinutes: asInt(json['totalDurationMinutes']),
+      branchId: branch['id']?.toString() ?? '',
       branchName: branch['name']?.toString() ?? '',
       businessId: business['id']?.toString() ?? '',
       businessName: business['name']?.toString() ?? '',

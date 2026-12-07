@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/discovery_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
@@ -69,4 +70,10 @@ final favoritesRepositoryProvider = Provider<FavoritesRepository>((ref) {
 final queueRepositoryProvider = Provider<QueueRepository>((ref) {
   final client = ref.watch(dioClientProvider);
   return ApiQueueRepository(dio: client.dio);
+});
+
+/// Customer and public appointment repository provider.
+final appointmentRepositoryProvider = Provider<AppointmentRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiAppointmentRepository(dio: client.dio);
 });

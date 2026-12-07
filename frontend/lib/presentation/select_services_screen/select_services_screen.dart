@@ -5,7 +5,7 @@ import '../../constant/text_constants.dart';
 import '../../core/network/api_exception.dart';
 import '../../data/models/home_models.dart';
 import '../../data/models/queue_models.dart';
-import '../book_appointment_screen/widgets/book_appointment_bottom_sheet.dart';
+import '../book_appointment_screen/book_appointment_screen.dart';
 import '../business_detail_screen/providers/business_detail_provider.dart';
 import '../queue_success_screen/queue_success_screen.dart';
 import '../queue_tracker_screen/providers/queue_provider.dart';
@@ -32,7 +32,8 @@ class SelectServicesScreen extends ConsumerStatefulWidget {
 }
 
 class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
-  final Set<String> _appointmentSelectedServiceIds = <String>{};
+  // Ordered list of canonical/submission service IDs preserving customer selection sequence.
+  final List<String> _appointmentSelectedServiceIds = <String>[];
 
   void _toggleAppointmentService(String serviceId) {
     setState(() {
@@ -149,10 +150,14 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
           );
         }
 
-        final selectedServices = services
-            .where((s) => _appointmentSelectedServiceIds.contains(s.id))
+        final bySubmissionId = <String, BranchServiceDto>{
+          for (final s in services) s.submissionServiceId: s,
+        };
+        final selectedOrdered = _appointmentSelectedServiceIds
+            .map((id) => bySubmissionId[id])
+            .whereType<BranchServiceDto>()
             .toList();
-        final count = selectedServices.length;
+        final count = selectedOrdered.length;
 
         return Column(
           children: [
@@ -162,8 +167,9 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                 itemCount: services.length,
                 itemBuilder: (context, index) {
                   final item = services[index];
+                  final selectionKey = item.submissionServiceId;
                   final isSelected =
-                      _appointmentSelectedServiceIds.contains(item.id);
+                      _appointmentSelectedServiceIds.contains(selectionKey);
                   final canSelect = item.appointmentEnabled;
                   return _buildServiceTile(
                     item: item,
@@ -173,7 +179,7 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                     unavailableLabel:
                         canSelect ? null : 'Not available for appointments',
                     onTap: canSelect
-                        ? () => _toggleAppointmentService(item.id)
+                        ? () => _toggleAppointmentService(selectionKey)
                         : null,
                   );
                 },
@@ -186,16 +192,23 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                 onPressed: count == 0
                     ? null
                     : () {
-                        BookAppointmentBottomSheet.show(
-                          context,
-                          businessName: widget.businessName,
-                          selectedServices:
-                              selectedServices.map((s) => s.name).toList(),
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => BookAppointmentScreen(
+                              branchId: branchId,
+                              branchName: widget.branchName,
+                              businessId: widget.businessId,
+                              businessName: widget.businessName,
+                              selectedServices: selectedOrdered,
+                            ),
+                          ),
                         );
                       },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF0B132B),
+                  disabledBackgroundColor: const Color(0xFFE2E8F0),
                   foregroundColor: Colors.white,
+                  disabledForegroundColor: const Color(0xFF64748B),
                   elevation: 0,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(27),
@@ -257,15 +270,13 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
     final isTaskModel = queueInfo.branch.isTaskModel;
     final canSubmitIntake = queueInfo.isAcceptingRequests;
 
-    // Cross-reference queue service eligibility from `GET /branches/:branchId/queue`.
     final publicById = <String, PublicQueueServiceDto>{
       for (final svc in queueInfo.services) svc.id: svc,
     };
 
     final selectedCount = submissionState.selectedServiceIds.length;
-    final isSelectionValid = isTaskModel
-        ? selectedCount == 1
-        : selectedCount >= 1;
+    final isSelectionValid =
+        isTaskModel ? selectedCount == 1 : selectedCount >= 1;
     final canPressSubmit =
         canSubmitIntake && isSelectionValid && !submissionState.isSubmitting;
 
@@ -309,7 +320,9 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                   : item.submissionServiceId;
               final serviceEligible = item.queueEnabled &&
                   (publicMeta == null || publicMeta.acceptsNewRequests);
-              final canSelect = canSubmitIntake && serviceEligible && !submissionState.isSubmitting;
+              final canSelect = canSubmitIntake &&
+                  serviceEligible &&
+                  !submissionState.isSubmitting;
               final isSelected =
                   submissionState.selectedServiceIds.contains(submissionId);
 
@@ -347,7 +360,8 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
           width: double.infinity,
           height: 54,
           child: ElevatedButton(
-            onPressed: canPressSubmit ? () => _submitQueue(branchId, isTaskModel) : null,
+            onPressed:
+                canPressSubmit ? () => _submitQueue(branchId, isTaskModel) : null,
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF0B132B),
               disabledBackgroundColor: const Color(0xFFE2E8F0),
