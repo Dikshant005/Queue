@@ -24,6 +24,7 @@ const allPermissions = [
   QueuePermission.CANCEL_ENTRIES,
   QueuePermission.CHECK_IN_APPOINTMENTS,
   QueuePermission.MANAGE_APPOINTMENTS,
+  QueuePermission.MANAGE_REVIEWS,
 ] as const satisfies readonly Permission[];
 
 const rolePermissions = {
@@ -53,6 +54,32 @@ export type BranchStaffAuthorization =
     }
   | { status: "BRANCH_NOT_FOUND" }
   | { status: "STAFF_MEMBERSHIP_REQUIRED" };
+
+const resolveStaffRolesAndPermissions = (
+  queueRoles: Array<{ role: StaffRole }>,
+  permissionOverrides: Array<{ permission: Permission; granted: boolean }>,
+): { roles: ReadonlySet<StaffRole>; permissions: ReadonlySet<Permission> } => {
+  const roles = new Set(queueRoles.map(({ role }) => role));
+  if (roles.has(QueueStaffRole.BRANCH_MANAGER)) {
+    return { roles, permissions: new Set(allPermissions) };
+  }
+
+  const permissions = new Set<Permission>();
+  for (const role of roles) {
+    for (const permission of rolePermissions[role]) {
+      permissions.add(permission);
+    }
+  }
+  for (const override of permissionOverrides) {
+    if (override.granted) {
+      permissions.add(override.permission);
+    } else {
+      permissions.delete(override.permission);
+    }
+  }
+
+  return { roles, permissions };
+};
 
 export const resolveBranchStaffAuthorization = async (
   userId: string,
@@ -103,32 +130,10 @@ export const resolveBranchStaffAuthorization = async (
   });
   if (!staff) return { status: "STAFF_MEMBERSHIP_REQUIRED" };
 
-  const roles = new Set(staff.queueRoles.map(({ role }) => role));
-  const isBranchManager = roles.has(QueueStaffRole.BRANCH_MANAGER);
-  if (isBranchManager) {
-    return {
-      status: "AUTHORIZED",
-      branchId,
-      branchStaffId: staff.id,
-      isOwner: false,
-      roles,
-      permissions: new Set(allPermissions),
-    };
-  }
-
-  const permissions = new Set<Permission>();
-  for (const role of roles) {
-    for (const permission of rolePermissions[role]) {
-      permissions.add(permission);
-    }
-  }
-  for (const override of staff.permissionOverrides) {
-    if (override.granted) {
-      permissions.add(override.permission);
-    } else {
-      permissions.delete(override.permission);
-    }
-  }
+  const { roles, permissions } = resolveStaffRolesAndPermissions(
+    staff.queueRoles,
+    staff.permissionOverrides,
+  );
 
   return {
     status: "AUTHORIZED",
@@ -137,5 +142,126 @@ export const resolveBranchStaffAuthorization = async (
     isOwner: false,
     roles,
     permissions,
+  };
+};
+
+export type BusinessPermissionAuthorization =
+  | {
+      status: "AUTHORIZED";
+      businessId: string;
+      isOwner: boolean;
+      branchActors: ReadonlyMap<
+        string,
+        {
+          branchStaffId: string | null;
+          isOwner: boolean;
+          roles: ReadonlySet<StaffRole>;
+          permissions: ReadonlySet<Permission>;
+        }
+      >;
+    }
+  | { status: "BUSINESS_NOT_FOUND" }
+  | { status: "STAFF_MEMBERSHIP_REQUIRED" }
+  | { status: "INSUFFICIENT_PERMISSION" };
+
+export const resolveBusinessPermissionAuthorization = async (
+  userId: string,
+  businessId: string,
+  requiredPermission: Permission,
+): Promise<BusinessPermissionAuthorization> => {
+  const business = await prisma.business.findUnique({
+    where: { id: businessId },
+    select: {
+      id: true,
+      branches: { select: { id: true } },
+    },
+  });
+  if (!business) return { status: "BUSINESS_NOT_FOUND" };
+
+  const ownership = await prisma.businessOwnership.findUnique({
+    where: {
+      businessId_userId: { businessId, userId },
+    },
+    select: { businessId: true },
+  });
+  if (ownership) {
+    const ownerSet = new Set(allPermissions);
+    const emptyRoles = new Set<StaffRole>();
+    const branchActors = new Map(
+      business.branches.map((branch) => [
+        branch.id,
+        {
+          branchStaffId: null,
+          isOwner: true,
+          roles: emptyRoles,
+          permissions: ownerSet,
+        },
+      ]),
+    );
+    return {
+      status: "AUTHORIZED",
+      businessId,
+      isOwner: true,
+      branchActors,
+    };
+  }
+
+  const staffRows = await prisma.branchStaff.findMany({
+    where: {
+      branch: { businessId },
+      status: "active",
+      member: {
+        is: { userId, businessId },
+      },
+    },
+    select: {
+      id: true,
+      branchId: true,
+      queueRoles: {
+        where: { revokedAt: null },
+        select: { role: true },
+      },
+      permissionOverrides: {
+        where: { revokedAt: null },
+        select: { permission: true, granted: true },
+      },
+    },
+  });
+  if (staffRows.length === 0) {
+    return { status: "STAFF_MEMBERSHIP_REQUIRED" };
+  }
+
+  const branchActors = new Map<
+    string,
+    {
+      branchStaffId: string | null;
+      isOwner: boolean;
+      roles: ReadonlySet<StaffRole>;
+      permissions: ReadonlySet<Permission>;
+    }
+  >();
+  for (const staff of staffRows) {
+    const { roles, permissions } = resolveStaffRolesAndPermissions(
+      staff.queueRoles,
+      staff.permissionOverrides,
+    );
+    if (permissions.has(requiredPermission)) {
+      branchActors.set(staff.branchId, {
+        branchStaffId: staff.id,
+        isOwner: false,
+        roles,
+        permissions,
+      });
+    }
+  }
+  if (branchActors.size === 0) {
+    return { status: "INSUFFICIENT_PERMISSION" };
+  }
+
+  return {
+    status: "AUTHORIZED",
+    businessId,
+    isOwner: false,
+    branchActors,
   };
 };

@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 import { getPrimaryCustomerActiveQueueEntry } from "./customer_queue_query_service.js";
+import { getBranchRatingSummaries } from "./review_aggregation_service.js";
 import type {
   HomeQuery,
   NearbyBusinessesQuery,
@@ -161,14 +162,8 @@ export const listNearbyBusinesses = async (
     },
   });
 
-  const reviews = await prisma.review.groupBy({
-    by: ["branchId"],
-    where: { branchId: { in: branchIds } },
-    _avg: { rating: true },
-    _count: { _all: true },
-  });
+  const reviewByBranchId = await getBranchRatingSummaries(branchIds);
   const businessById = new Map(businesses.map((business) => [business.id, business]));
-  const reviewByBranchId = new Map(reviews.map((review) => [review.branchId, review]));
 
   const items = rows.flatMap((row) => {
     const business = businessById.get(row.businessId);
@@ -223,11 +218,8 @@ export const listNearbyBusinesses = async (
           distanceKm: Math.round(row.distanceKm * 100) / 100,
         },
         rating: {
-          average:
-            rating?._avg.rating === null || rating?._avg.rating === undefined
-              ? null
-              : Math.round(rating._avg.rating * 10) / 10,
-          reviewCount: rating?._count._all ?? 0,
+          average: rating?.average ?? null,
+          reviewCount: rating?.reviewCount ?? 0,
         },
         services,
         activeQueueSessions,

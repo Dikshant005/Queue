@@ -105,6 +105,24 @@ enum QueuePermission {
   CANCEL_ENTRIES
   CHECK_IN_APPOINTMENTS
   MANAGE_APPOINTMENTS
+  MANAGE_REVIEWS
+}
+
+enum ReviewModerationStatus {
+  PUBLISHED
+  FLAGGED
+  HIDDEN
+}
+
+enum ReviewEventAction {
+  CREATED
+  UPDATED
+  DELETED
+  RESPONSE_ADDED
+  RESPONSE_UPDATED
+  RESPONSE_REMOVED
+  REPORTED
+  MODERATION_UPDATED
 }
 
 model Category {
@@ -227,7 +245,10 @@ model User {
   supportMessages            SupportMessage[]
   appointments               Appointment[]
   queueTokens                QueueToken[]
-  reviews                    Review[]
+  reviews                    Review[]                   @relation("ReviewAuthor")
+  reviewResponses            Review[]                   @relation("ReviewResponseUser")
+  reviewEvents               ReviewEvent[]              @relation("ReviewEventUserActor")
+  reviewReports              ReviewReport[]
   authSessions               AuthSession[]
   businessOwnerships         BusinessOwnership[]
   queueEntries               QueueEntry[]
@@ -281,6 +302,8 @@ model BranchStaff {
   queueCapacityChanges  QueueLaneCapacityHistory[] @relation("QueueCapacityHistoryStaffActor")
   queueConfigEvents          QueueConfigurationEvent[]       @relation("QueueConfigEventStaffActor")
   appointmentConfigEvents    AppointmentConfigurationEvent[] @relation("AppointmentConfigEventStaffActor")
+  reviewResponses            Review[]                        @relation("ReviewResponseStaff")
+  reviewEvents               ReviewEvent[]                   @relation("ReviewEventStaffActor")
 
   @@unique([branchId, memberId])
   @@map("branch_staff")
@@ -776,6 +799,7 @@ model QueueEntry {
   token                          QueueToken?
   events                         QueueEntryEvent[]
   notifications                  Notification[]
+  reviews                        Review[]
 
   @@unique([id, branchId])
   @@unique([id, sessionLaneId])
@@ -943,23 +967,71 @@ model BranchPermissionOverride {
 }
 
 model Review {
-  id            String       @id @default(uuid()) @db.Uuid
-  userId        String       @map("user_id") @db.Uuid
-  branchId      String       @map("branch_id") @db.Uuid
-  serviceId     String?      @map("service_id") @db.Uuid
-  appointmentId String?      @map("appointment_id") @db.Uuid
-  queueTokenId  String?      @map("queue_token_id") @db.Uuid
-  rating        Int
-  comment       String?
-  tags          String[]     @default([])
-  createdAt     DateTime     @default(now()) @map("created_at")
-  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  branch        Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  service       Service?     @relation(fields: [serviceId], references: [id], onDelete: SetNull)
-  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
-  queueToken    QueueToken?  @relation(fields: [queueTokenId], references: [id], onDelete: SetNull)
+  id                        String                 @id @default(uuid()) @db.Uuid
+  userId                    String                 @map("user_id") @db.Uuid
+  branchId                  String                 @map("branch_id") @db.Uuid
+  serviceId                 String?                @map("service_id") @db.Uuid
+  appointmentId             String?                @map("appointment_id") @db.Uuid
+  queueTokenId              String?                @map("queue_token_id") @db.Uuid
+  queueEntryId              String?                @map("queue_entry_id") @db.Uuid
+  rating                    Int
+  comment                   String?
+  tags                      String[]               @default([])
+  moderationStatus          ReviewModerationStatus @default(PUBLISHED) @map("moderation_status")
+  businessResponseText      String?                @map("business_response_text")
+  businessResponseByUserId  String?                @map("business_response_by_user_id") @db.Uuid
+  businessResponseByStaffId String?                @map("business_response_by_staff_id") @db.Uuid
+  businessResponseCreatedAt DateTime?              @map("business_response_created_at")
+  businessResponseUpdatedAt DateTime?              @map("business_response_updated_at")
+  createdAt                 DateTime               @default(now()) @map("created_at")
+  updatedAt                 DateTime               @default(now()) @updatedAt @map("updated_at")
+  deletedAt                 DateTime?              @map("deleted_at")
+  user                      User                   @relation("ReviewAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  branch                    Branch                 @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  service                   Service?               @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+  appointment               Appointment?           @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  queueToken                QueueToken?            @relation(fields: [queueTokenId], references: [id], onDelete: SetNull)
+  queueEntry                QueueEntry?            @relation(fields: [queueEntryId], references: [id], onDelete: SetNull)
+  businessResponseByUser    User?                  @relation("ReviewResponseUser", fields: [businessResponseByUserId], references: [id], onDelete: SetNull)
+  businessResponseByStaff   BranchStaff?           @relation("ReviewResponseStaff", fields: [businessResponseByStaffId], references: [id], onDelete: SetNull)
+  events                    ReviewEvent[]
+  reports                   ReviewReport[]
 
+  @@index([branchId, moderationStatus, deletedAt, createdAt])
+  @@index([userId, deletedAt, createdAt])
   @@map("reviews")
+}
+
+model ReviewEvent {
+  id           String              @id @default(uuid()) @db.Uuid
+  reviewId     String              @map("review_id") @db.Uuid
+  action       ReviewEventAction
+  actorType    QueueAuditActorType @map("actor_type")
+  actorUserId  String?             @map("actor_user_id") @db.Uuid
+  actorStaffId String?             @map("actor_staff_id") @db.Uuid
+  metadata     Json?               @db.JsonB
+  createdAt    DateTime            @default(now()) @map("created_at")
+  review       Review              @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  actorUser    User?               @relation("ReviewEventUserActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorStaff   BranchStaff?        @relation("ReviewEventStaffActor", fields: [actorStaffId], references: [id], onDelete: SetNull)
+
+  @@index([reviewId, createdAt])
+  @@map("review_events")
+}
+
+model ReviewReport {
+  id             String   @id @default(uuid()) @db.Uuid
+  reviewId       String   @map("review_id") @db.Uuid
+  reporterUserId String   @map("reporter_user_id") @db.Uuid
+  reason         String
+  details        String?
+  createdAt      DateTime @default(now()) @map("created_at")
+  review         Review   @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  reporterUser   User     @relation(fields: [reporterUserId], references: [id], onDelete: Cascade)
+
+  @@unique([reviewId, reporterUserId], map: "uq_review_reports_review_reporter")
+  @@index([reviewId, createdAt])
+  @@map("review_reports")
 }
 
 model AuthSession {

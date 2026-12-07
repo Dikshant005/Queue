@@ -1,5 +1,11 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import {
+  PUBLIC_REVIEW_WHERE,
+  getBranchRatingSummaries,
+  getReviewSummaryAggregate,
+  roundRatingAverage,
+} from "./review_aggregation_service.js";
 import type {
   PaginationQuery,
   SearchQuery,
@@ -104,37 +110,28 @@ const getBusinessRatings = async (
     return new Map();
   }
 
-  const businessByBranchId = new Map(
-    branches.map(({ id, businessId }) => [id, businessId]),
+  const branchRatings = await getBranchRatingSummaries(
+    branches.map(({ id }) => id),
   );
-  const branchRatings = await prisma.review.groupBy({
-    by: ["branchId"],
-    where: { branchId: { in: branches.map(({ id }) => id) } },
-    _avg: { rating: true },
-    _count: { _all: true },
-  });
 
-  for (const rating of branchRatings) {
-    const businessId = businessByBranchId.get(rating.branchId);
-    if (!businessId) continue;
+  for (const branch of branches) {
+    const branchSummary = branchRatings.get(branch.id);
+    if (!branchSummary) continue;
 
-    const summary = ratings.get(businessId);
+    const summary = ratings.get(branch.businessId);
     if (!summary) continue;
-    const reviewCount = rating._count._all;
-    summary.reviewCount += reviewCount;
-    summary.weightedRating += (rating._avg.rating ?? 0) * reviewCount;
+    summary.reviewCount += branchSummary.reviewCount;
+    summary.weightedRating += branchSummary.weightedSum;
   }
 
   return new Map(
     [...ratings].map(([businessId, summary]) => [
       businessId,
       {
-        average:
-          summary.reviewCount === 0
-            ? null
-            : Math.round(
-                (summary.weightedRating / summary.reviewCount) * 10,
-              ) / 10,
+        average: roundRatingAverage(
+          summary.weightedRating,
+          summary.reviewCount,
+        ),
         reviewCount: summary.reviewCount,
       },
     ]),
@@ -667,13 +664,11 @@ export const listBusinessReviews = async (
   if (!business) return null;
 
   const where: Prisma.ReviewWhereInput = {
-    branch: { is: { businessId, isActive: true } },
+    AND: [{ branch: { is: { businessId, isActive: true } } }, PUBLIC_REVIEW_WHERE],
   };
-  const [aggregate, reviews] = await Promise.all([
-    prisma.review.aggregate({
-      where,
-      _avg: { rating: true },
-      _count: { _all: true },
+  const [summary, reviews] = await Promise.all([
+    getReviewSummaryAggregate({
+      branch: { is: { businessId, isActive: true } },
     }),
     prisma.review.findMany({
       where,
@@ -684,32 +679,41 @@ export const listBusinessReviews = async (
         id: true,
         rating: true,
         comment: true,
+        tags: true,
+        businessResponseText: true,
+        businessResponseCreatedAt: true,
+        businessResponseUpdatedAt: true,
         createdAt: true,
         user: { select: { fullName: true, avatarUrl: true } },
         branch: { select: { id: true, name: true } },
+        service: { select: { id: true, name: true } },
       },
     }),
   ]);
-  const total = aggregate._count._all;
+  const total = summary.reviewCount;
 
   return {
-    summary: {
-      average:
-        aggregate._avg.rating === null
-          ? null
-          : Math.round(aggregate._avg.rating * 10) / 10,
-      reviewCount: total,
-    },
+    summary,
     items: reviews.map((review) => ({
       id: review.id,
       rating: review.rating,
       comment: review.comment,
+      tags: review.tags,
       createdAt: review.createdAt,
       customer: {
         fullName: review.user.fullName,
         avatarUrl: review.user.avatarUrl,
       },
       branch: review.branch,
+      service: review.service,
+      businessResponse:
+        review.businessResponseText !== null
+          ? {
+              text: review.businessResponseText,
+              createdAt: review.businessResponseCreatedAt,
+              updatedAt: review.businessResponseUpdatedAt,
+            }
+          : null,
     })),
     pagination: pageMetadata(pagination.page, pagination.limit, total),
   };

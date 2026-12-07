@@ -22,6 +22,7 @@
     "test:staff-appointments": "tsx --test test/staff_appointment_operations_api.test.ts",
     "test:activity": "tsx --test test/customer_activity_api.test.ts",
     "test:notifications": "tsx --test test/customer_notifications_api.test.ts",
+    "test:reviews": "tsx --test test/reviews_api.test.ts",
     "test:queue-operations": "tsx --test test/queue_operations_config_api.test.ts",
     "test:customer-queue": "tsx --test test/customer_queue_api.test.ts",
     "test:queue-integrity": "tsx --test test/queue_migration_integrity.test.ts",
