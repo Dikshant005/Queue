@@ -717,6 +717,7 @@ model QueueEntry {
 
   @@unique([id, branchId])
   @@unique([id, sessionLaneId])
+  @@index([customerId, createdAt])
   @@index([branchId, status, createdAt])
   @@index([sessionLaneId, status, waitingSequence])
   @@index([status, presenceConfirmationDeadlineAt])
