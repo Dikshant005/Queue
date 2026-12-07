@@ -1,8 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flowguard/constant/text_constants.dart';
-import 'package:flowguard/presentation/activity_screen/activity_screen.dart';
 import 'package:flowguard/presentation/appointment_cancelled_screen/appointment_cancelled_screen.dart';
+import 'package:flowguard/presentation/my_appointments_screen/my_appointments_screen.dart';
 import 'package:flowguard/presentation/appointment_details_screen/appointment_details_screen.dart';
 import 'package:flowguard/presentation/cancel_appointment_screen/cancel_appointment_screen.dart';
 import 'package:flowguard/presentation/create_support_ticket_screen/create_support_ticket_screen.dart';
@@ -1002,7 +1002,7 @@ void main() {
   });
 
   testWidgets(
-      'ActivityScreen renders appointments, tabs, and switches between Upcoming and Past',
+      'MyAppointmentsScreen renders appointments, tabs, and switches between Upcoming and Past',
       (WidgetTester tester) async {
     late ProviderContainer container;
     await tester.pumpWidget(
@@ -1017,7 +1017,7 @@ void main() {
         child: Consumer(
           builder: (context, ref, _) {
             container = ProviderScope.containerOf(context);
-            return const MaterialApp(home: ActivityScreen());
+            return const MaterialApp(home: MyAppointmentsScreen());
           },
         ),
       ),

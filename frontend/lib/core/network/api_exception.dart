@@ -231,6 +231,7 @@ class ApiException implements Exception {
           'The cancellation cutoff time for this appointment has passed.',
       'RESCHEDULING_CUTOFF_PASSED':
           'The rescheduling cutoff time for this appointment has passed.',
+      'ACTIVITY_NOT_FOUND': 'Activity item was not found.',
       'INTERNAL_SERVER_ERROR':
           'Something went wrong on our side. Please try again.',
     };

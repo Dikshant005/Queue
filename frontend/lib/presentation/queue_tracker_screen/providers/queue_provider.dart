@@ -5,6 +5,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/providers/core_providers.dart';
 import '../../../data/models/home_models.dart';
 import '../../../data/models/queue_models.dart';
+import '../../activity_screen/providers/activity_provider.dart';
 import '../../auth_screens/providers/auth_provider.dart';
 import '../../home_screen/providers/home_provider.dart';
 
@@ -523,6 +524,8 @@ class QueueEntryDetailController
           ref
               .read(homeControllerProvider.notifier)
               .loadHome(forceRefresh: true, skipLocationCheck: true),
+        if (ref.read(activityControllerProvider).hasLoadedOnce)
+          ref.read(activityControllerProvider.notifier).load(forceRefresh: true),
       ]);
 
       return result;
@@ -720,6 +723,8 @@ class QueueSubmissionController
           ref
               .read(homeControllerProvider.notifier)
               .loadHome(forceRefresh: true, skipLocationCheck: true),
+        if (ref.read(activityControllerProvider).hasLoadedOnce)
+          ref.read(activityControllerProvider.notifier).load(forceRefresh: true),
       ]);
 
       return result;

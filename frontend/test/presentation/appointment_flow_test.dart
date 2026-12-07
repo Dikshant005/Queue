@@ -12,8 +12,8 @@ import 'package:flowguard/data/repositories/appointment_repository.dart';
 import 'package:flowguard/data/repositories/auth_repository.dart';
 import 'package:flowguard/data/repositories/discovery_repository.dart';
 import 'package:flowguard/data/repositories/home_repository.dart';
-import 'package:flowguard/presentation/activity_screen/activity_screen.dart';
 import 'package:flowguard/presentation/appointment_details_screen/appointment_details_screen.dart';
+import 'package:flowguard/presentation/my_appointments_screen/my_appointments_screen.dart';
 import 'package:flowguard/presentation/auth_screens/providers/auth_provider.dart';
 import 'package:flowguard/presentation/book_appointment_screen/book_appointment_screen.dart';
 import 'package:flowguard/presentation/book_appointment_screen/providers/appointment_provider.dart';
@@ -881,7 +881,7 @@ void main() {
       expect(repo.lastRescheduleIso, '2026-12-10T11:00:00-05:00');
     });
 
-    testWidgets('ActivityScreen loads Past history pagination and opens terminal AppointmentDetailsScreen',
+    testWidgets('MyAppointmentsScreen loads Past history pagination and opens terminal AppointmentDetailsScreen',
         (tester) async {
       final repo = _FakeAppointmentRepository();
       repo.historyPage1 = [
@@ -903,7 +903,7 @@ void main() {
           child: Consumer(
             builder: (context, ref, _) {
               container = ProviderScope.containerOf(context);
-              return const MaterialApp(home: ActivityScreen());
+              return const MaterialApp(home: MyAppointmentsScreen());
             },
           ),
         ),

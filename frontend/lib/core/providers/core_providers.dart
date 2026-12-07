@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../data/repositories/activity_repository.dart';
 import '../../data/repositories/appointment_repository.dart';
 import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/discovery_repository.dart';
@@ -76,4 +77,10 @@ final queueRepositoryProvider = Provider<QueueRepository>((ref) {
 final appointmentRepositoryProvider = Provider<AppointmentRepository>((ref) {
   final client = ref.watch(dioClientProvider);
   return ApiAppointmentRepository(dio: client.dio);
+});
+
+/// Unified customer activity feed repository provider.
+final activityRepositoryProvider = Provider<ActivityRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiActivityRepository(dio: client.dio);
 });

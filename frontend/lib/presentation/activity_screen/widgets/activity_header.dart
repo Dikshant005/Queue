@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/text_constants.dart';
 import '../../active_queues_screen/active_queues_screen.dart';
+import '../../my_appointments_screen/my_appointments_screen.dart';
 import '../../queue_history_screen/queue_history_screen.dart';
 
 class ActivityHeader extends StatelessWidget {
@@ -15,7 +16,7 @@ class ActivityHeader extends StatelessWidget {
         children: [
           const Expanded(
             child: Text(
-              TextConstants.myAppointments,
+              TextConstants.navActivity,
               style: TextStyle(
                 fontSize: 26,
                 fontWeight: FontWeight.w800,
@@ -41,6 +42,21 @@ class ActivityHeader extends StatelessWidget {
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
+            ),
+          ),
+          IconButton(
+            tooltip: TextConstants.myAppointments,
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => const MyAppointmentsScreen(),
+                ),
+              );
+            },
+            icon: const Icon(
+              Icons.calendar_month_outlined,
+              color: ColorConstants.textHeadline,
+              size: 21,
             ),
           ),
           IconButton(

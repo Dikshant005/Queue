@@ -6,6 +6,7 @@ import '../../../core/providers/core_providers.dart';
 import '../../../core/utils/branch_time.dart';
 import '../../../data/models/appointment_models.dart';
 import '../../../data/models/home_models.dart';
+import '../../activity_screen/providers/activity_provider.dart';
 import '../../auth_screens/providers/auth_provider.dart';
 import '../../home_screen/providers/home_provider.dart';
 
@@ -282,6 +283,11 @@ Future<void> _refreshCustomerAppointmentViews(Ref ref) async {
       ref
           .read(homeControllerProvider.notifier)
           .loadHome(forceRefresh: true, skipLocationCheck: true),
+    );
+  }
+  if (ref.read(activityControllerProvider).hasLoadedOnce) {
+    futures.add(
+      ref.read(activityControllerProvider.notifier).load(forceRefresh: true),
     );
   }
 

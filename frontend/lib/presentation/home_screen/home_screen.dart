@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/dimen_constants.dart';
 import '../activity_screen/activity_screen.dart';
-import '../book_appointment_screen/providers/appointment_provider.dart';
+import '../activity_screen/providers/activity_provider.dart';
 import '../explore_screen/explore_screen.dart';
 import '../explore_screen/providers/explore_provider.dart';
 import '../profile_screen/profile_screen.dart';
@@ -43,8 +43,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (next.isExplore) {
         ref.read(exploreControllerProvider.notifier).ensureLoaded();
       } else if (next.isActivity) {
-        ref.read(myAppointmentsControllerProvider.notifier).ensureLoaded();
-        ref.read(appointmentHistoryControllerProvider.notifier).ensureLoaded();
+        ref.read(activityControllerProvider.notifier).ensureLoaded();
       }
     });
 

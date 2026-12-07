@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
-import '../../../constant/text_constants.dart';
 import '../providers/activity_provider.dart';
 
 class ActivityTabsBar extends ConsumerWidget {
@@ -9,7 +8,8 @@ class ActivityTabsBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final currentTab = ref.watch(activityTabProvider);
+    final currentTab =
+        ref.watch(activityControllerProvider.select((s) => s.activeTab));
 
     return Container(
       decoration: const BoxDecoration(
@@ -24,23 +24,25 @@ class ActivityTabsBar extends ConsumerWidget {
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Row(
           children: [
-            // "Upcoming" Tab
             _buildTab(
-              context: context,
               ref: ref,
-              label: TextConstants.tabUpcoming,
-              tab: ActivityTab.upcoming,
-              isSelected: currentTab.isUpcoming,
+              label: 'All',
+              tab: ActivityFeedTab.all,
+              isSelected: currentTab.isAll,
             ),
-            const SizedBox(width: 32),
-
-            // "Past" Tab
+            const SizedBox(width: 28),
             _buildTab(
-              context: context,
               ref: ref,
-              label: TextConstants.tabPast,
-              tab: ActivityTab.past,
-              isSelected: currentTab.isPast,
+              label: 'Appointments',
+              tab: ActivityFeedTab.appointments,
+              isSelected: currentTab.isAppointments,
+            ),
+            const SizedBox(width: 28),
+            _buildTab(
+              ref: ref,
+              label: 'Queue',
+              tab: ActivityFeedTab.queue,
+              isSelected: currentTab.isQueue,
             ),
           ],
         ),
@@ -49,15 +51,15 @@ class ActivityTabsBar extends ConsumerWidget {
   }
 
   Widget _buildTab({
-    required BuildContext context,
     required WidgetRef ref,
     required String label,
-    required ActivityTab tab,
+    required ActivityFeedTab tab,
     required bool isSelected,
   }) {
     return InkWell(
+      key: ValueKey('activity-tab-${tab.name}'),
       onTap: () {
-        ref.read(activityTabProvider.notifier).selectTab(tab);
+        ref.read(activityControllerProvider.notifier).selectTab(tab);
       },
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -75,10 +77,9 @@ class ActivityTabsBar extends ConsumerWidget {
               ),
             ),
           ),
-          // Underline indicator
           Container(
             height: 2.5,
-            width: 80,
+            width: 72,
             decoration: BoxDecoration(
               color: isSelected
                   ? ColorConstants.primaryBlue
@@ -91,4 +92,3 @@ class ActivityTabsBar extends ConsumerWidget {
     );
   }
 }
-

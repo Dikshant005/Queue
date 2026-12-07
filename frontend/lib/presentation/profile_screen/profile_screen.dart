@@ -5,7 +5,7 @@ import '../../constant/text_constants.dart';
 import '../active_queues_screen/active_queues_screen.dart';
 import '../favorites_screen/favorites_screen.dart';
 import '../help_support_screen/help_support_screen.dart';
-import '../home_screen/providers/home_nav_provider.dart';
+import '../my_appointments_screen/my_appointments_screen.dart';
 import '../notifications_screen/notifications_screen.dart';
 import '../queue_history_screen/queue_history_screen.dart';
 import 'widgets/profile_header.dart';
@@ -47,8 +47,11 @@ class ProfileScreen extends ConsumerWidget {
                 icon: Icons.calendar_month_outlined,
                 title: TextConstants.menuMyBookings,
                 onTap: () {
-                  // Switch to My Activity / Appointments tab
-                  ref.read(homeNavProvider.notifier).selectTab(HomeNavTab.activity);
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const MyAppointmentsScreen(),
+                    ),
+                  );
                 },
               ),
               ProfileMenuItem(
