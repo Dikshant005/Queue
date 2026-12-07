@@ -17,6 +17,7 @@
     "test:queue-execution": "tsx --test test/queue_service_execution_api.test.ts",
     "test:queue-cancellation": "tsx --test test/queue_cancellation_noshow_api.test.ts",
     "test:queue-appointment-checkin": "tsx --test test/queue_appointment_checkin_api.test.ts",
+    "test:appointments": "tsx --test test/customer_appointment_api.test.ts",
     "test:queue-operations": "tsx --test test/queue_operations_config_api.test.ts",
     "test:customer-queue": "tsx --test test/customer_queue_api.test.ts",
     "test:queue-integrity": "tsx --test test/queue_migration_integrity.test.ts",

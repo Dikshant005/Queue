@@ -270,6 +270,8 @@ export const getUpcomingAppointmentForCustomer = async (
       status: true,
       scheduledStart: true,
       scheduledEnd: true,
+      totalPrice: true,
+      totalDurationMinutes: true,
       branch: {
         select: {
           id: true,
@@ -282,9 +284,16 @@ export const getUpcomingAppointmentForCustomer = async (
         },
       },
       appointmentServices: {
+        orderBy: [{ serviceOrder: "asc" }, { id: "asc" }],
         select: {
+          id: true,
+          branchServiceId: true,
+          serviceNameSnapshot: true,
           price: true,
           durationMinutes: true,
+          serviceOrder: true,
+          scheduledStart: true,
+          scheduledEnd: true,
           branchService: {
             select: { service: { select: { id: true, name: true } } },
           },
@@ -297,14 +306,30 @@ export const getUpcomingAppointmentForCustomer = async (
     return null;
   }
 
-  const { appointmentServices, ...appointmentDetails } = appointment;
+  const { appointmentServices, totalPrice, totalDurationMinutes, ...appointmentDetails } =
+    appointment;
   return {
     ...appointmentDetails,
+    totalPrice:
+      totalPrice.toNumber() > 0 || appointmentServices.length === 0
+        ? totalPrice.toNumber()
+        : appointmentServices.reduce((sum, s) => sum + s.price.toNumber(), 0),
+    totalDurationMinutes:
+      totalDurationMinutes > 0 || appointmentServices.length === 0
+        ? totalDurationMinutes
+        : appointmentServices.reduce((sum, s) => sum + s.durationMinutes, 0),
     services: appointmentServices.map((appointmentService) => ({
       id: appointmentService.branchService.service.id,
-      name: appointmentService.branchService.service.name,
+      appointmentServiceId: appointmentService.id,
+      branchServiceId: appointmentService.branchServiceId,
+      name:
+        appointmentService.serviceNameSnapshot ||
+        appointmentService.branchService.service.name,
       price: appointmentService.price.toNumber(),
       durationMinutes: appointmentService.durationMinutes,
+      serviceOrder: appointmentService.serviceOrder,
+      scheduledStart: appointmentService.scheduledStart,
+      scheduledEnd: appointmentService.scheduledEnd,
     })),
   };
 };

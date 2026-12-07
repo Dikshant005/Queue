@@ -399,25 +399,15 @@ export const checkInAppointmentService = async (
         Array<{
           status: string;
           cancelled_at: Date | null;
-          checked_in_at_utc: Date;
-          too_early: boolean;
-          too_late: boolean;
+          scheduled_start: Date;
+          scheduled_end: Date;
         }>
       >`
         SELECT
           appt."status",
           appt."cancelled_at",
-          (clock_timestamp() AT TIME ZONE 'UTC') AS checked_in_at_utc,
-          (
-            clock_timestamp() <
-            ((appt."scheduled_start" AT TIME ZONE 'UTC') -
-              make_interval(mins => ${config.appointmentEarlyCheckInMinutes}))
-          ) AS too_early,
-          (
-            clock_timestamp() >
-            ((appt."scheduled_start" AT TIME ZONE 'UTC') +
-              make_interval(mins => ${config.appointmentLateGraceMinutes}))
-          ) AS too_late
+          appt."scheduled_start",
+          appt."scheduled_end"
         FROM "appointments" AS appt
         WHERE appt."id" = ${appointmentId}::uuid
           AND appt."branch_id" = ${branchId}::uuid
@@ -429,22 +419,48 @@ export const checkInAppointmentService = async (
         return { status: "APPOINTMENT_NOT_FOUND" };
       }
 
-      const lockedServices = await transaction.$queryRaw<Array<{ id: string }>>`
-        SELECT "id"
+      const lockedServices = await transaction.$queryRaw<
+        Array<{
+          id: string;
+          checked_in_at_utc: Date;
+          too_early: boolean;
+          too_late: boolean;
+        }>
+      >`
+        SELECT
+          "id",
+          (clock_timestamp() AT TIME ZONE 'UTC') AS checked_in_at_utc,
+          (
+            clock_timestamp() <
+            (("scheduled_start" AT TIME ZONE 'UTC') -
+              make_interval(mins => ${config.appointmentEarlyCheckInMinutes}))
+          ) AS too_early,
+          (
+            clock_timestamp() >
+            (("scheduled_start" AT TIME ZONE 'UTC') +
+              make_interval(mins => ${config.appointmentLateGraceMinutes}))
+          ) AS too_late
         FROM "appointment_services"
         WHERE "id" = ${appointmentServiceId}::uuid
           AND "appointment_id" = ${appointmentId}::uuid
         FOR UPDATE
       `;
-      if (lockedServices.length !== 1) {
+      const lockedService = lockedServices[0];
+      if (!lockedService) {
         return { status: "APPOINTMENT_SERVICE_NOT_FOUND" };
       }
+
+      const lockedAppointment = {
+        ...appointment,
+        scheduledStart: windowRow.scheduled_start,
+        scheduledEnd: windowRow.scheduled_end,
+      };
 
       // Re-check inside lock so concurrent duplicate requests return ALREADY_CHECKED_IN without mutating capacity.
       const lockedExisting = await fetchExistingCheckInData(
         transaction,
         branchId,
-        appointment,
+        lockedAppointment,
         appointmentService,
       );
       if (lockedExisting) {
@@ -457,10 +473,10 @@ export const checkInAppointmentService = async (
       ) {
         return { status: "APPOINTMENT_NOT_ELIGIBLE" };
       }
-      if (windowRow.too_early) {
+      if (lockedService.too_early) {
         return { status: "CHECK_IN_TOO_EARLY" };
       }
-      if (windowRow.too_late) {
+      if (lockedService.too_late) {
         return { status: "CHECK_IN_WINDOW_EXPIRED" };
       }
 
@@ -489,7 +505,7 @@ export const checkInAppointmentService = async (
           capacityReserved: true,
           waitingSequence: reservation.waitingSequence,
           queuePositionSequence: reservation.queuePositionSequence,
-          approvedAt: windowRow.checked_in_at_utc,
+          approvedAt: lockedService.checked_in_at_utc,
           approvedByStaffId: actor.branchStaffId,
           services: {
             create: {
@@ -557,16 +573,16 @@ export const checkInAppointmentService = async (
         status: "CHECKED_IN",
         data: {
           appointment: {
-            id: appointment.id,
-            bookingNumber: appointment.bookingNumber,
-            status: appointment.status,
-            scheduledStart: appointment.scheduledStart,
-            scheduledEnd: appointment.scheduledEnd,
+            id: lockedAppointment.id,
+            bookingNumber: lockedAppointment.bookingNumber,
+            status: lockedAppointment.status,
+            scheduledStart: lockedAppointment.scheduledStart,
+            scheduledEnd: lockedAppointment.scheduledEnd,
           },
           appointmentService: {
             id: appointmentService.id,
             branchServiceId: appointmentService.branchServiceId,
-            checkedInAt: createdEntry.approvedAt ?? windowRow.checked_in_at_utc,
+            checkedInAt: createdEntry.approvedAt ?? lockedService.checked_in_at_utc,
           },
           entry: {
             id: createdEntry.id,

@@ -158,6 +158,9 @@ model Branch {
   appointments       Appointment[]
   reviews            Review[]
   queueConfiguration       QueueBranchConfiguration?
+  appointmentConfiguration BranchAppointmentConfiguration?
+  operatingHours           BranchOperatingHours[]
+  closures                 BranchClosure[]
   queueLanes               QueueLane[]
   queueSessions            QueueSession[]
   queueEntries             QueueEntry[]
@@ -230,6 +233,7 @@ model User {
   queueLaneEventsAsUser        QueueLaneEvent[]           @relation("QueueLaneEventUserActor")
   queueCapacityChangesAsUser   QueueLaneCapacityHistory[] @relation("QueueCapacityHistoryUserActor")
   queueConfigEventsAsUser      QueueConfigurationEvent[]  @relation("QueueConfigEventUserActor")
+  appointmentEvents            AppointmentEvent[]         @relation("AppointmentEventUserActor")
 
   @@map("users")
 }
@@ -257,6 +261,7 @@ model BranchStaff {
   staffServices         StaffService[]
   staffSchedules        StaffSchedule[]
   appointments          Appointment[]
+  appointmentServices   AppointmentService[]
   queueTokens           QueueToken[]
   queueRoles            BranchStaffRole[]
   permissionOverrides   BranchPermissionOverride[]
@@ -387,55 +392,125 @@ model SupportMessage {
   @@map("support_messages")
 }
 
+model BranchAppointmentConfiguration {
+  id                        String   @id @default(uuid()) @db.Uuid
+  branchId                  String   @unique @map("branch_id") @db.Uuid
+  acceptsAppointments       Boolean  @default(false) @map("accepts_appointments")
+  slotIntervalMinutes       Int      @default(15) @map("slot_interval_minutes")
+  bufferMinutes             Int      @default(0) @map("buffer_minutes")
+  bookingCutoffMinutes      Int      @default(15) @map("booking_cutoff_minutes")
+  cancellationCutoffMinutes Int      @default(60) @map("cancellation_cutoff_minutes")
+  reschedulingCutoffMinutes Int      @default(60) @map("rescheduling_cutoff_minutes")
+  maxAdvanceBookingDays     Int      @default(30) @map("max_advance_booking_days")
+  timezone                  String   @default("Asia/Kolkata")
+  createdAt                 DateTime @default(now()) @map("created_at")
+  updatedAt                 DateTime @updatedAt @map("updated_at")
+  branch                    Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@map("branch_appointment_configurations")
+}
+
+model BranchOperatingHours {
+  id        String   @id @default(uuid()) @db.Uuid
+  branchId  String   @map("branch_id") @db.Uuid
+  dayOfWeek Int      @map("day_of_week")
+  startTime DateTime @map("start_time") @db.Time(0)
+  endTime   DateTime @map("end_time") @db.Time(0)
+  isClosed  Boolean  @default(false) @map("is_closed")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  branch    Branch   @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, dayOfWeek, startTime])
+  @@map("branch_operating_hours")
+}
+
+model BranchClosure {
+  id          String    @id @default(uuid()) @db.Uuid
+  branchId    String    @map("branch_id") @db.Uuid
+  closureDate DateTime? @map("closure_date") @db.Date
+  startsAt    DateTime? @map("starts_at")
+  endsAt      DateTime? @map("ends_at")
+  reason      String?
+  createdAt   DateTime  @default(now()) @map("created_at")
+  branch      Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, closureDate])
+  @@index([branchId, startsAt, endsAt])
+  @@map("branch_closures")
+}
+
 model Appointment {
-  id                  String               @id @default(uuid()) @db.Uuid
-  userId              String               @map("user_id") @db.Uuid
-  branchId            String               @map("branch_id") @db.Uuid
-  assignedStaffId     String?              @map("assigned_staff_id") @db.Uuid
-  bookingNumber       String               @unique @map("booking_number")
-  scheduledStart      DateTime             @map("scheduled_start")
-  scheduledEnd        DateTime             @map("scheduled_end")
-  status              String               @default("confirmed")
-  cancellationReason  String?              @map("cancellation_reason")
-  cancellationNotes   String?              @map("cancellation_notes")
-  cancelledAt         DateTime?            @map("cancelled_at")
-  checkedInAt         DateTime?            @map("checked_in_at")
-  createdAt           DateTime             @default(now()) @map("created_at")
-  updatedAt           DateTime             @updatedAt @map("updated_at")
-  user                User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  branch              Branch               @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  assignedStaff       BranchStaff?         @relation(fields: [assignedStaffId], references: [id], onDelete: SetNull)
-  appointmentServices AppointmentService[]
-  appointmentEvents   AppointmentEvent[]
-  queueToken          QueueToken?
-  reviews             Review[]
+  id                   String               @id @default(uuid()) @db.Uuid
+  userId               String               @map("user_id") @db.Uuid
+  branchId             String               @map("branch_id") @db.Uuid
+  assignedStaffId      String?              @map("assigned_staff_id") @db.Uuid
+  bookingNumber        String               @unique @map("booking_number")
+  scheduledStart       DateTime             @map("scheduled_start")
+  scheduledEnd         DateTime             @map("scheduled_end")
+  totalPrice           Decimal              @default(0) @map("total_price") @db.Decimal(10, 2)
+  totalDurationMinutes Int                  @default(0) @map("total_duration_minutes")
+  status               String               @default("confirmed")
+  idempotencyKey       String?              @map("idempotency_key")
+  requestFingerprint   String?              @map("request_fingerprint")
+  cancellationReason   String?              @map("cancellation_reason")
+  cancellationNotes    String?              @map("cancellation_notes")
+  cancelledAt          DateTime?            @map("cancelled_at")
+  checkedInAt          DateTime?            @map("checked_in_at")
+  createdAt            DateTime             @default(now()) @map("created_at")
+  updatedAt            DateTime             @updatedAt @map("updated_at")
+  user                 User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  branch               Branch               @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  assignedStaff        BranchStaff?         @relation(fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  appointmentServices  AppointmentService[]
+  appointmentEvents    AppointmentEvent[]
+  queueToken           QueueToken?
+  reviews              Review[]
 
   @@index([branchId, scheduledStart])
+  @@index([userId, status, scheduledStart])
+  @@index([userId, createdAt])
   @@map("appointments")
 }
 
 model AppointmentService {
-  id              String        @id @default(uuid()) @db.Uuid
-  appointmentId   String        @map("appointment_id") @db.Uuid
-  branchServiceId String        @map("branch_service_id") @db.Uuid
-  price           Decimal       @db.Decimal(10, 2)
-  durationMinutes Int           @map("duration_minutes")
-  appointment     Appointment   @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
-  branchService   BranchService @relation(fields: [branchServiceId], references: [id], onDelete: Restrict)
-  queueEntry      QueueEntry?
+  id                  String        @id @default(uuid()) @db.Uuid
+  appointmentId       String        @map("appointment_id") @db.Uuid
+  branchServiceId     String        @map("branch_service_id") @db.Uuid
+  serviceNameSnapshot String        @default(dbgenerated()) @map("service_name_snapshot")
+  price               Decimal       @db.Decimal(10, 2)
+  durationMinutes     Int           @map("duration_minutes")
+  serviceOrder        Int           @default(dbgenerated()) @map("service_order")
+  scheduledStart      DateTime      @default(dbgenerated()) @map("scheduled_start")
+  scheduledEnd        DateTime      @default(dbgenerated()) @map("scheduled_end")
+  assignedStaffId     String?       @map("assigned_staff_id") @db.Uuid
+  isActiveSlot        Boolean       @default(true) @map("is_active_slot")
+  appointment         Appointment   @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  branchService       BranchService @relation(fields: [branchServiceId], references: [id], onDelete: Restrict)
+  assignedStaff       BranchStaff?  @relation(fields: [assignedStaffId], references: [id], onDelete: SetNull)
+  queueEntry          QueueEntry?
 
   @@unique([appointmentId, branchServiceId])
+  @@unique([appointmentId, serviceOrder])
+  @@index([assignedStaffId, isActiveSlot, scheduledStart, scheduledEnd])
   @@map("appointment_services")
 }
 
 model AppointmentEvent {
   id             String      @id @default(uuid()) @db.Uuid
   appointmentId  String      @map("appointment_id") @db.Uuid
+  eventType      String?     @map("event_type")
   previousStatus String?     @map("previous_status")
   newStatus      String      @map("new_status")
+  actorType      String?     @map("actor_type")
+  actorUserId    String?     @map("actor_user_id") @db.Uuid
+  reason         String?
+  metadata       Json?       @db.JsonB
   createdAt      DateTime    @default(now()) @map("created_at")
   appointment    Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  actorUser      User?       @relation("AppointmentEventUserActor", fields: [actorUserId], references: [id], onDelete: SetNull)
 
+  @@index([appointmentId, createdAt])
   @@map("appointment_events")
 }
 
