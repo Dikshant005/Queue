@@ -624,6 +624,7 @@ export const listBranchServices = async (
     where: { branchId, isActive: true },
     orderBy: { service: { name: "asc" } },
     select: {
+      id: true,
       price: true,
       durationMinutes: true,
       queueEnabled: true,
@@ -640,8 +641,9 @@ export const listBranchServices = async (
   });
   const services = serviceRows
     .filter(({ service }) => service.businessId === branch.businessId)
-    .map(({ price, durationMinutes, queueEnabled, appointmentEnabled, service }) => ({
+    .map(({ id, price, durationMinutes, queueEnabled, appointmentEnabled, service }) => ({
       id: service.id,
+      branchServiceId: id,
       name: service.name,
       description: service.description,
       price: price.toNumber(),

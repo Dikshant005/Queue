@@ -42,6 +42,8 @@ class ApiException implements Exception {
   bool get isUnauthorized => statusCode == 401;
   bool get isValidationError => statusCode == 400;
   bool get isNetworkError => code == 'NETWORK_ERROR' || code == 'TIMEOUT';
+  bool get isUncertainOutcome =>
+      isNetworkError || (statusCode != null && statusCode! >= 500);
 
   /// Converts any [DioException] into a safe, user-facing [ApiException].
   factory ApiException.fromDioException(DioException error) {
@@ -176,6 +178,36 @@ class ApiException implements Exception {
       'SESSION_ROTATION_CONFLICT':
           'Session refresh conflict. Please log in again.',
       'UNAUTHORIZED': 'Authentication required. Please log in.',
+      'FORBIDDEN': 'You do not have permission to perform this action.',
+      'BRANCH_NOT_FOUND': 'This branch could not be found or is inactive.',
+      'QUEUE_NOT_CONFIGURED': 'Queue is not configured at this branch.',
+      'NO_ACTIVE_SESSION': 'There is no active queue session at this branch right now.',
+      'QUEUE_STOPPING_INCOMING':
+          'This branch is no longer accepting new queue requests.',
+      'TASK_REQUIRES_ONE_SERVICE':
+          'This branch accepts exactly one service per queue request.',
+      'BRANCH_SERVICE_NOT_FOUND':
+          'One or more selected services were not found at this branch.',
+      'QUEUE_SERVICE_UNAVAILABLE':
+          'Selected service is currently unavailable for the queue.',
+      'QUEUE_LANE_UNAVAILABLE': 'The queue lane is currently unavailable.',
+      'QUEUE_LANE_PAUSED': 'This queue lane is temporarily paused.',
+      'DUPLICATE_ACTIVE_ENTRY':
+          'You already have an active queue entry for this selection.',
+      'IDEMPOTENCY_KEY_CONFLICT':
+          'Duplicate request key conflict. Please try submitting again.',
+      'ENTRY_NOT_FOUND': 'Queue entry was not found.',
+      'INVALID_STATE_TRANSITION':
+          'This queue entry can no longer be cancelled in its current state.',
+      'CAPACITY_NOT_RESERVED':
+          'Queue capacity state is invalid for cancellation right now.',
+      'NO_ISSUED_TOKEN': 'No issued token was found for this queue entry.',
+      'QUEUE_SESSION_UNAVAILABLE': 'Queue session is currently unavailable.',
+      'SESSION_CLOSED': 'The queue session has already closed.',
+      'LANE_NOT_FOUND': 'Queue lane could not be found.',
+      'LANE_UNAVAILABLE': 'Queue lane is currently unavailable.',
+      'LANE_PAUSED': 'This queue lane is temporarily paused.',
+      'CAPACITY_LIMIT_REACHED': 'Queue lane is currently at full capacity.',
       'INTERNAL_SERVER_ERROR':
           'Something went wrong on our side. Please try again.',
     };

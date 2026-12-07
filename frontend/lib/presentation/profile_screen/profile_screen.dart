@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
+import '../active_queues_screen/active_queues_screen.dart';
 import '../favorites_screen/favorites_screen.dart';
 import '../help_support_screen/help_support_screen.dart';
 import '../home_screen/providers/home_nav_provider.dart';
 import '../notifications_screen/notifications_screen.dart';
+import '../queue_history_screen/queue_history_screen.dart';
 import 'widgets/profile_header.dart';
 import 'widgets/profile_menu_item.dart';
 import 'widgets/profile_user_card.dart';
@@ -61,11 +63,25 @@ class ProfileScreen extends ConsumerWidget {
                 },
               ),
               ProfileMenuItem(
+                icon: Icons.confirmation_number_outlined,
+                title: 'Active Queues',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const ActiveQueuesScreen(),
+                    ),
+                  );
+                },
+              ),
+              ProfileMenuItem(
                 icon: Icons.sync_alt_rounded,
                 title: TextConstants.menuMyQueueHistory,
                 onTap: () {
-                  _showFeatureToast(context, TextConstants.menuMyQueueHistory);
-                  // TODO: Navigate to Queue History screen
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const QueueHistoryScreen(),
+                    ),
+                  );
                 },
               ),
               ProfileMenuItem(

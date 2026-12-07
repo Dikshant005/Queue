@@ -599,3 +599,15 @@ test("public response excludes customer, staff, entry, and token identifiers and
   assert.match(body, /"currentlyServing":\["Q-3","Q-4"\]/);
   assert.doesNotMatch(body, /customerId|staffId|queueEntryId|tokenId/);
 });
+
+test("branch queue services expose distinct canonical service id and branchServiceId", async () => {
+  for (const fixture of [scenarios.eligible, scenarios.task]) {
+    const response = await get(`/api/v1/branches/${fixture.branchId}/queue`);
+    assert.equal(response.status, 200);
+    const { data } = await response.json();
+    assert.equal(data.services.length, 1);
+    assert.equal(data.services[0].id, fixture.serviceId);
+    assert.equal(data.services[0].branchServiceId, fixture.branchServiceId);
+    assert.notEqual(data.services[0].branchServiceId, data.services[0].id);
+  }
+});

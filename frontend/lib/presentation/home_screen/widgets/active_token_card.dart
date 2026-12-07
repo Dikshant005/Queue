@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../constant/text_constants.dart';
+import '../../active_queues_screen/active_queues_screen.dart';
 import '../../queue_tracker_screen/queue_tracker_screen.dart';
 import '../providers/home_provider.dart';
 
@@ -22,7 +23,7 @@ class ActiveTokenCard extends ConsumerWidget {
       onTap: () {
         Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => const QueueTrackerScreen(),
+            builder: (_) => QueueTrackerScreen(entryId: activeQueue.id),
           ),
         );
       },
@@ -137,18 +138,28 @@ class ActiveTokenCard extends ConsumerWidget {
 
             const SizedBox(width: DimenConstants.spacingMedium - 2),
 
-            // Circular Forward Arrow Button
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: ColorConstants.textWhite.withValues(alpha: 0.16),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.arrow_forward_rounded,
-                size: 18,
-                color: ColorConstants.textWhite,
+            // Circular Forward Arrow Button (tapping "View All" icon opens ActiveQueuesScreen)
+            IconButton(
+              tooltip: 'All Active Queues',
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const ActiveQueuesScreen(),
+                  ),
+                );
+              },
+              icon: Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: ColorConstants.textWhite.withValues(alpha: 0.16),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(
+                  Icons.arrow_forward_rounded,
+                  size: 18,
+                  color: ColorConstants.textWhite,
+                ),
               ),
             ),
           ],

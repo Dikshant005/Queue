@@ -3,6 +3,7 @@ import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/discovery_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
 import '../../data/repositories/home_repository.dart';
+import '../../data/repositories/queue_repository.dart';
 import '../../presentation/auth_screens/providers/auth_provider.dart';
 import '../location/location_service.dart';
 import '../network/dio_client.dart';
@@ -62,4 +63,10 @@ final discoveryRepositoryProvider = Provider<DiscoveryRepository>((ref) {
 final favoritesRepositoryProvider = Provider<FavoritesRepository>((ref) {
   final client = ref.watch(dioClientProvider);
   return ApiFavoritesRepository(dio: client.dio);
+});
+
+/// Customer and public queue repository provider.
+final queueRepositoryProvider = Provider<QueueRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiQueueRepository(dio: client.dio);
 });

@@ -4,7 +4,10 @@ import '../../constant/color_constants.dart';
 import '../../constant/dimen_constants.dart';
 import '../../core/network/api_exception.dart';
 import '../../data/models/discovery_models.dart';
+import '../../data/models/queue_models.dart';
 import '../favorites_screen/providers/favorites_provider.dart';
+import '../queue_info_screen/queue_info_screen.dart';
+import '../queue_tracker_screen/providers/queue_provider.dart';
 import '../rate_review_screen/rate_review_screen.dart';
 import 'providers/business_detail_provider.dart';
 import 'widgets/detail_bottom_actions.dart';
@@ -122,6 +125,8 @@ class BusinessDetailScreen extends ConsumerWidget {
           bottomNavigationBar: DetailBottomActions(
             businessId: business.id,
             businessName: business.name,
+            branchId: effectiveBranch?.id,
+            branchName: effectiveBranch?.name,
           ),
           body: SingleChildScrollView(
             child: Column(
@@ -156,7 +161,17 @@ class BusinessDetailScreen extends ConsumerWidget {
                         },
                       ),
 
-                      const SizedBox(height: DimenConstants.spacingLarge),
+                      const SizedBox(height: DimenConstants.spacingMedium),
+
+                      if (effectiveBranch != null) ...[
+                        _BranchQueueSummaryCard(
+                          branchId: effectiveBranch.id,
+                          branchName: effectiveBranch.name,
+                          businessId: business.id,
+                          businessName: business.name,
+                        ),
+                        const SizedBox(height: DimenConstants.spacingMedium),
+                      ],
 
                       // 3. Segmented Tabs Bar: Services | About | Reviews
                       DetailTabsBar(businessId: business.id),
@@ -204,6 +219,177 @@ class BusinessDetailScreen extends ConsumerWidget {
       }
     }
     return branches.first;
+  }
+}
+
+class _BranchQueueSummaryCard extends ConsumerWidget {
+  final String branchId;
+  final String branchName;
+  final String businessId;
+  final String businessName;
+
+  const _BranchQueueSummaryCard({
+    required this.branchId,
+    required this.branchName,
+    required this.businessId,
+    required this.businessName,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queueAsync = ref.watch(branchQueueInfoProvider(branchId));
+
+    return queueAsync.when(
+      loading: () => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF8FAFC),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        child: const Row(
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 10),
+            Text(
+              'Checking live queue status...',
+              style: TextStyle(
+                fontSize: 13,
+                color: ColorConstants.textBody,
+              ),
+            ),
+          ],
+        ),
+      ),
+      error: (error, stackTrace) => const SizedBox.shrink(),
+      data: (info) {
+        final isOpen = info.isAcceptingRequests;
+        final waitingTotal = info.lanes.fold<int>(
+          0,
+          (sum, lane) => sum + (lane.waitingCount ?? 0),
+        );
+        final servingTokens = info.lanes
+            .expand((lane) => lane.currentlyServing)
+            .where((t) => t.isNotEmpty)
+            .toList();
+
+        return InkWell(
+          onTap: () {
+            Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => QueueInfoScreen(
+                  branchId: branchId,
+                  branchName: branchName,
+                  businessId: businessId,
+                  businessName: businessName,
+                ),
+              ),
+            );
+          },
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color:
+                  isOpen ? const Color(0xFFEFF6FF) : const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: isOpen
+                    ? const Color(0xFFBFDBFE)
+                    : const Color(0xFFE2E8F0),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.groups_rounded,
+                  color: isOpen
+                      ? ColorConstants.primaryBlue
+                      : ColorConstants.textBody,
+                  size: 24,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Text(
+                            info.availabilityLabel,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: isOpen
+                                  ? ColorConstants.primaryBlue
+                                  : ColorConstants.textHeadline,
+                            ),
+                          ),
+                          if (info.branch.operatingModel != null) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                info.branch.operatingModel!,
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: ColorConstants.textBody,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        _subtitle(info, waitingTotal, servingTokens),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: ColorConstants.textBody,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: ColorConstants.textLight,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  String _subtitle(
+    BranchQueueInfoDto info,
+    int waitingTotal,
+    List<String> servingTokens,
+  ) {
+    if (!info.hasActiveSession) {
+      return info.availabilityDescription;
+    }
+    final parts = <String>[
+      if (servingTokens.isNotEmpty) 'Serving: ${servingTokens.join(', ')}',
+      'Waiting: $waitingTotal',
+    ];
+    return '${parts.join(' • ')} • Tap for lane details';
   }
 }
 

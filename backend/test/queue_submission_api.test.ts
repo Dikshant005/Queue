@@ -780,3 +780,69 @@ test("a snapshot constraint failure rolls back the entry", async () => {
     0,
   );
 });
+
+test("queue submission accepts branchServiceId from GET /services and /queue while rejecting service.id and cross-branch IDs", async () => {
+  const customerId = await createUser("contract-discovery-customer");
+  const expected = visitFixture.services[0];
+
+  const [servicesRes, queueRes, crossQueueRes] = await Promise.all([
+    fetch(`${baseUrl}/api/v1/branches/${visitFixture.branchId}/services`),
+    fetch(`${baseUrl}/api/v1/branches/${visitFixture.branchId}/queue`),
+    fetch(`${baseUrl}/api/v1/branches/${crossBranchFixture.branchId}/queue`),
+  ]);
+  assert.equal(servicesRes.status, 200);
+  assert.equal(queueRes.status, 200);
+  assert.equal(crossQueueRes.status, 200);
+
+  const servicesData = (await servicesRes.json()).data;
+  const queueData = (await queueRes.json()).data;
+  const crossQueueData = (await crossQueueRes.json()).data;
+
+  const discoveredFromServices = servicesData.items.find(
+    (item: { branchServiceId: string }) =>
+      item.branchServiceId === expected.branchServiceId,
+  );
+  const discoveredFromQueue = queueData.services.find(
+    (item: { branchServiceId: string }) =>
+      item.branchServiceId === expected.branchServiceId,
+  );
+
+  assert.ok(discoveredFromServices);
+  assert.ok(discoveredFromQueue);
+  assert.equal(discoveredFromServices.id, expected.id);
+  assert.equal(discoveredFromQueue.id, expected.id);
+  assert.notEqual(discoveredFromServices.id, discoveredFromServices.branchServiceId);
+  assert.notEqual(discoveredFromQueue.id, discoveredFromQueue.branchServiceId);
+
+  // Submitting canonical service.id must be rejected.
+  const wrongIdRes = await post(
+    visitFixture.branchId,
+    customerId,
+    requestBody([discoveredFromQueue.id]),
+  );
+  assert.equal(wrongIdRes.status, 404);
+  assert.equal((await wrongIdRes.json()).status, "BRANCH_SERVICE_NOT_FOUND");
+
+  // Submitting another branch's branchServiceId must be rejected.
+  const crossBranchServiceId = crossQueueData.services[0].branchServiceId;
+  const crossRes = await post(
+    visitFixture.branchId,
+    customerId,
+    requestBody([crossBranchServiceId]),
+  );
+  assert.equal(crossRes.status, 404);
+  assert.equal((await crossRes.json()).status, "BRANCH_SERVICE_NOT_FOUND");
+
+  // Submitting branchServiceId exposed by /services and /queue succeeds.
+  const okRes = await post(
+    visitFixture.branchId,
+    customerId,
+    requestBody([discoveredFromServices.branchServiceId]),
+  );
+  assert.equal(okRes.status, 201);
+  const okBody = await okRes.json();
+  assert.equal(
+    okBody.data.services[0].branchServiceId,
+    discoveredFromQueue.branchServiceId,
+  );
+});

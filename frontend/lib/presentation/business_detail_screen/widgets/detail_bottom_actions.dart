@@ -1,22 +1,36 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../constant/text_constants.dart';
-import '../../queue_success_screen/queue_success_screen.dart';
+import '../../queue_tracker_screen/providers/queue_provider.dart';
 import '../../select_branch_screen/select_branch_screen.dart';
+import '../../select_services_screen/select_services_screen.dart';
 
-class DetailBottomActions extends StatelessWidget {
+class DetailBottomActions extends ConsumerWidget {
   final String? businessId;
   final String? businessName;
+  final String? branchId;
+  final String? branchName;
 
   const DetailBottomActions({
     super.key,
     this.businessId,
     this.businessName,
+    this.branchId,
+    this.branchName,
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queueAsync = (branchId != null && branchId!.isNotEmpty)
+        ? ref.watch(branchQueueInfoProvider(branchId!))
+        : null;
+    final queueInfo = queueAsync?.valueOrNull;
+    final canJoinQueue = branchId != null &&
+        branchId!.isNotEmpty &&
+        (queueInfo?.isAcceptingRequests ?? false);
+
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: DimenConstants.screenHorizontalPadding,
@@ -42,21 +56,31 @@ class DetailBottomActions extends StatelessWidget {
         top: false,
         child: Row(
           children: [
-            // "Join Queue" (Navigation placeholder — queue submission deferred to Phase 4)
             Expanded(
               child: SizedBox(
                 height: DimenConstants.buttonHeight - 4,
                 child: ElevatedButton(
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => const QueueSuccessScreen(),
-                      ),
-                    );
-                  },
+                  onPressed: canJoinQueue
+                      ? () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (_) => SelectServicesScreen(
+                                branchId: branchId,
+                                branchName: branchName,
+                                businessId: businessId,
+                                businessName:
+                                    businessName ?? TextConstants.sampleBusinessName,
+                                isQueueFlow: true,
+                              ),
+                            ),
+                          );
+                        }
+                      : null,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: ColorConstants.darkButtonBackground,
+                    disabledBackgroundColor: const Color(0xFFE2E8F0),
                     foregroundColor: ColorConstants.textWhite,
+                    disabledForegroundColor: const Color(0xFF64748B),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(
@@ -64,9 +88,15 @@ class DetailBottomActions extends StatelessWidget {
                       ),
                     ),
                   ),
-                  child: const Text(
-                    TextConstants.joinQueueButton,
-                    style: TextStyle(
+                  child: Text(
+                    queueAsync?.isLoading == true
+                        ? 'Checking Queue...'
+                        : (queueInfo != null && !queueInfo.isAcceptingRequests
+                            ? 'Queue Closed'
+                            : TextConstants.joinQueueButton),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
                       fontSize: DimenConstants.fontSizeBody,
                       fontWeight: FontWeight.w700,
                     ),
@@ -122,4 +152,3 @@ class DetailBottomActions extends StatelessWidget {
     );
   }
 }
-

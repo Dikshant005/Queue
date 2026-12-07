@@ -8,10 +8,12 @@ import 'package:flowguard/data/models/auth_models.dart';
 import 'package:flowguard/data/models/discovery_models.dart';
 import 'package:flowguard/data/models/favorite_models.dart';
 import 'package:flowguard/data/models/home_models.dart';
+import 'package:flowguard/data/models/queue_models.dart';
 import 'package:flowguard/data/repositories/auth_repository.dart';
 import 'package:flowguard/data/repositories/discovery_repository.dart';
 import 'package:flowguard/data/repositories/favorites_repository.dart';
 import 'package:flowguard/data/repositories/home_repository.dart';
+import 'package:flowguard/data/repositories/queue_repository.dart';
 import 'package:flowguard/presentation/auth_screens/providers/auth_provider.dart';
 import 'package:flowguard/presentation/business_detail_screen/business_detail_screen.dart';
 import 'package:flowguard/presentation/explore_screen/explore_screen.dart';
@@ -60,6 +62,56 @@ class _TestAuthRepository implements AuthRepository {
         refreshToken: 'ref',
         user: user,
       );
+}
+
+class _TestQueueRepository implements QueueRepository {
+  @override
+  Future<QueueCancellationResultDto> cancelQueueEntry({
+    required String entryId,
+    String? reason,
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<CustomerQueueEntryDto>> getActiveQueueEntries() async => const [];
+
+  @override
+  Future<BranchQueueInfoDto> getBranchQueueInfo(String branchId) async =>
+      BranchQueueInfoDto(
+        branch: PublicQueueBranchRefDto(
+          id: branchId,
+          name: 'Main Branch',
+          businessName: 'Sunrise Clinic',
+          operatingModel: 'VISIT',
+        ),
+        configurationStatus: 'CONFIGURED',
+        availability: 'OPEN',
+        session: const PublicQueueSessionDto(
+          status: 'open',
+          acceptsIncoming: true,
+        ),
+        lanes: const [],
+        services: const [],
+      );
+
+  @override
+  Future<CustomerQueueEntryDto> getQueueEntryDetail(String entryId) =>
+      throw UnimplementedError();
+
+  @override
+  Future<PaginatedQueueHistoryDto> getQueueHistory({
+    int page = 1,
+    int limit = 20,
+  }) =>
+      throw UnimplementedError();
+
+  @override
+  Future<SubmitQueueEntryResponseDto> submitQueueEntry({
+    required String branchId,
+    required List<String> branchServiceIds,
+    required String idempotencyKey,
+  }) =>
+      throw UnimplementedError();
 }
 
 class _TestLocationService implements LocationService {
@@ -752,6 +804,7 @@ void main() {
         (tester) async {
       final discoveryRepo = _TestDiscoveryRepository();
       final favRepo = _TestFavoritesRepository();
+      final queueRepo = _TestQueueRepository();
 
       await tester.pumpWidget(
         ProviderScope(
@@ -759,6 +812,7 @@ void main() {
             authRepositoryProvider.overrideWithValue(_TestAuthRepository()),
             discoveryRepositoryProvider.overrideWithValue(discoveryRepo),
             favoritesRepositoryProvider.overrideWithValue(favRepo),
+            queueRepositoryProvider.overrideWithValue(queueRepo),
           ],
           child: const MaterialApp(
             home: BusinessDetailScreen(businessId: 'biz-a'),
@@ -776,6 +830,7 @@ void main() {
       expect(find.text('South Physiotherapy'), findsOneWidget);
 
       // Switch tab to Reviews on biz-a.
+      await tester.ensureVisible(find.text(TextConstants.tabReviews));
       await tester.tap(find.text(TextConstants.tabReviews));
       await tester.pumpAndSettle();
       expect(find.text('Very helpful staff'), findsOneWidget);

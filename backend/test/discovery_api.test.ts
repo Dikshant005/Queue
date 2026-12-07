@@ -22,6 +22,7 @@ let fixtureBranches: {
   inactiveBusiness: string;
 };
 let fixtureServices: { alpha: string; beta: string };
+let fixtureBranchServices: { alpha: string; beta: string };
 let baseUrl: string;
 let server: ReturnType<typeof app.listen> | undefined;
 
@@ -189,13 +190,17 @@ before(async () => {
   });
   fixtureServices = { alpha: alphaService.id, beta: betaService.id };
 
-  await Promise.all([
+  const [alphaBranchService, , betaBranchService] = await Promise.all([
     createBranchService(alphaBranchId, alphaService.id),
     createBranchService(alphaInactiveBranchId, alphaService.id),
     createBranchService(betaBranchId, betaService.id),
     createBranchService(betaBranchId, alphaService.id),
     createBranchService(inactiveBusinessBranchId, betaService.id),
   ]);
+  fixtureBranchServices = {
+    alpha: alphaBranchService.id,
+    beta: betaBranchService.id,
+  };
   await createBranchService(alphaSecondBranchId, betaService.id, false);
 
   const firstReviewer = await createUser("first");
@@ -432,6 +437,8 @@ test("branch services are paginated and scoped to their branch's business", asyn
   const result = (await response.json()).data;
   assert.equal(result.pagination.total, 1);
   assert.equal(result.items[0].id, fixtureServices.beta);
+  assert.equal(result.items[0].branchServiceId, fixtureBranchServices.beta);
+  assert.notEqual(result.items[0].branchServiceId, result.items[0].id);
   assert.equal(result.items[0].price, 42.5);
   assert.equal(result.items[0].durationMinutes, 30);
 

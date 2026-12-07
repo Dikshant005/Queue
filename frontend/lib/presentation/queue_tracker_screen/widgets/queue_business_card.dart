@@ -1,23 +1,34 @@
 import 'package:flutter/material.dart';
-import '../../../constant/asset_constants.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/text_constants.dart';
+import '../../../data/models/queue_models.dart';
 import '../../business_detail_screen/business_detail_screen.dart';
 
 class QueueBusinessCard extends StatelessWidget {
-  const QueueBusinessCard({super.key});
+  final CustomerQueueEntryDto entry;
+
+  const QueueBusinessCard({
+    super.key,
+    required this.entry,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final business = entry.branch.business;
+    final logoUrl = business.logo;
+
     return GestureDetector(
       onTap: () {
-        // Navigate to Business Detail Screen
+        if (business.id.isEmpty) return;
         Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => const BusinessDetailScreen(),
+            builder: (_) => BusinessDetailScreen(
+              businessId: business.id,
+              initialBranchId: entry.branch.id,
+              title: business.name,
+            ),
           ),
         );
-        // TODO: Pass dynamic businessId when connected to backend API
       },
       child: Container(
         margin: const EdgeInsets.symmetric(horizontal: 20),
@@ -32,29 +43,20 @@ class QueueBusinessCard extends StatelessWidget {
         ),
         child: Row(
           children: [
-            // Thumbnail Image
             ClipRRect(
               borderRadius: BorderRadius.circular(12),
-              child: Image.asset(
-                AssetConstants.lobbyReception,
-                width: 60,
-                height: 60,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => Container(
-                  width: 60,
-                  height: 60,
-                  color: ColorConstants.categoryCardBg,
-                  child: const Icon(
-                    Icons.local_hospital_rounded,
-                    color: ColorConstants.primaryBlue,
-                    size: 28,
-                  ),
-                ),
-              ),
+              child: (logoUrl != null && logoUrl.isNotEmpty)
+                  ? Image.network(
+                      logoUrl,
+                      width: 60,
+                      height: 60,
+                      fit: BoxFit.cover,
+                      errorBuilder: (context, error, stackTrace) =>
+                          _fallbackAvatar(),
+                    )
+                  : _fallbackAvatar(),
             ),
             const SizedBox(width: 14),
-
-            // Clinic Information
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -68,9 +70,9 @@ class QueueBusinessCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 2),
-                  const Text(
-                    TextConstants.sampleBusinessName,
-                    style: TextStyle(
+                  Text(
+                    business.name,
+                    style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                       color: ColorConstants.textHeadline,
@@ -80,19 +82,23 @@ class QueueBusinessCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Row(
-                    children: const [
-                      Icon(
+                    children: [
+                      const Icon(
                         Icons.location_on,
                         size: 14,
                         color: ColorConstants.textBody,
                       ),
-                      SizedBox(width: 3),
-                      Text(
-                        '1.2 km',
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: ColorConstants.textBody,
+                      const SizedBox(width: 3),
+                      Expanded(
+                        child: Text(
+                          '${entry.branch.name} • ${entry.branch.formatLocation()}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: ColorConstants.textBody,
+                          ),
                         ),
                       ),
                     ],
@@ -100,8 +106,6 @@ class QueueBusinessCard extends StatelessWidget {
                 ],
               ),
             ),
-
-            // Chevron
             const Icon(
               Icons.chevron_right_rounded,
               color: ColorConstants.textLight,
@@ -112,5 +116,17 @@ class QueueBusinessCard extends StatelessWidget {
       ),
     );
   }
-}
 
+  Widget _fallbackAvatar() {
+    return Container(
+      width: 60,
+      height: 60,
+      color: ColorConstants.categoryCardBg,
+      child: const Icon(
+        Icons.storefront_rounded,
+        color: ColorConstants.primaryBlue,
+        size: 28,
+      ),
+    );
+  }
+}

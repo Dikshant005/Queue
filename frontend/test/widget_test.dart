@@ -41,13 +41,20 @@ import 'package:flowguard/data/models/auth_models.dart';
 import 'package:flowguard/data/models/discovery_models.dart';
 import 'package:flowguard/data/models/favorite_models.dart';
 import 'package:flowguard/data/models/home_models.dart';
+import 'package:flowguard/data/models/queue_models.dart';
 import 'package:flowguard/data/repositories/auth_repository.dart';
 import 'package:flowguard/data/repositories/discovery_repository.dart';
 import 'package:flowguard/data/repositories/favorites_repository.dart';
 import 'package:flowguard/data/repositories/home_repository.dart';
+import 'package:flowguard/data/repositories/queue_repository.dart';
+import 'package:flowguard/presentation/auth_screens/providers/auth_provider.dart';
 import 'package:flutter/material.dart';
 
 class _WidgetTestAuthRepository implements AuthRepository {
+  final bool restoredAuthenticated;
+
+  const _WidgetTestAuthRepository({this.restoredAuthenticated = false});
+
   @override
   Future<AuthUser> getMe() async => const AuthUser(
         id: 'user-1',
@@ -63,7 +70,13 @@ class _WidgetTestAuthRepository implements AuthRepository {
       const AuthTokens(accessToken: 'acc', refreshToken: 'ref');
 
   @override
-  Future<AuthUser?> restoreSession() async => null;
+  Future<AuthUser?> restoreSession() async => restoredAuthenticated
+      ? const AuthUser(
+          id: 'user-1',
+          fullName: 'Test User',
+          phone: '9876543210',
+        )
+      : null;
 
   @override
   Future<OtpSendResponse> sendLoginOtp({required String phone}) async =>
@@ -424,6 +437,149 @@ class _WidgetTestFavoritesRepository implements FavoritesRepository {
       );
 }
 
+class _WidgetTestQueueRepository implements QueueRepository {
+  CustomerQueueEntryDto _entry([QueueEntryStatus status = QueueEntryStatus.waiting]) =>
+      CustomerQueueEntryDto(
+        id: 'entry-1',
+        entryType: 'CUSTOMER_VISIT',
+        status: status,
+        branch: const QueueEntryBranchDto(
+          id: 'br-1',
+          name: 'Main Branch',
+          address: 'Sector 14',
+          city: 'Dehradun',
+          business: BusinessSummaryDto(id: 'biz-1', name: 'City Clinic'),
+        ),
+        lane: const QueueEntryLaneDto(
+          id: 'lane-1',
+          kind: 'VISIT',
+          name: 'General Queue',
+        ),
+        session: const QueueEntrySessionDto(id: 'sess-1', status: 'open'),
+        services: const [
+          QueueEntryServiceDto(
+            branchServiceId: 'svc-1',
+            name: 'General Consultation',
+            price: 300,
+            durationMinutes: 15,
+            order: 0,
+          ),
+        ],
+        token: const QueueTokenDto(
+          id: 'tok-1',
+          tokenNumber: 24,
+          tokenLetter: 'A',
+          tokenDisplay: 'A-024',
+          status: 'waiting',
+        ),
+      );
+
+  @override
+  Future<QueueCancellationResultDto> cancelQueueEntry({
+    required String entryId,
+    String? reason,
+  }) async =>
+      QueueCancellationResultDto(
+        entry: QueueCancellationEntryDto(
+          id: entryId,
+          branchId: 'br-1',
+          status: QueueEntryStatus.cancelled,
+          cancelledAt: DateTime(2026, 12, 8, 10, 15),
+          capacityReserved: false,
+          reason: reason,
+        ),
+      );
+
+  @override
+  Future<List<CustomerQueueEntryDto>> getActiveQueueEntries() async =>
+      [_entry()];
+
+  @override
+  Future<BranchQueueInfoDto> getBranchQueueInfo(String branchId) async =>
+      const BranchQueueInfoDto(
+        branch: PublicQueueBranchRefDto(
+          id: 'br-1',
+          name: 'Main Branch',
+          businessName: 'City Clinic',
+          operatingModel: 'VISIT',
+        ),
+        configurationStatus: 'CONFIGURED',
+        availability: 'OPEN',
+        session: PublicQueueSessionDto(status: 'open', acceptsIncoming: true),
+        lanes: [
+          PublicQueueLaneDto(
+            name: 'General Queue',
+            type: 'VISIT',
+            active: true,
+            paused: false,
+            capacity: 20,
+            availableCapacity: 15,
+            waitingCount: 2,
+            calledCount: 1,
+            currentlyServing: ['A-023'],
+            acceptsNewRequests: true,
+          ),
+        ],
+        services: [
+          PublicQueueServiceDto(
+            id: 'svc-1',
+            name: 'General Consultation',
+            active: true,
+            queueEnabled: true,
+            acceptsNewRequests: true,
+          ),
+          PublicQueueServiceDto(
+            id: 'svc-2',
+            name: 'Dental Checkup',
+            active: true,
+            queueEnabled: true,
+            acceptsNewRequests: true,
+          ),
+        ],
+      );
+
+  @override
+  Future<CustomerQueueEntryDto> getQueueEntryDetail(String entryId) async =>
+      _entry();
+
+  @override
+  Future<PaginatedQueueHistoryDto> getQueueHistory({
+    int page = 1,
+    int limit = 20,
+  }) async =>
+      const PaginatedQueueHistoryDto(
+        items: [],
+        pagination: PaginationMeta(
+          page: 1,
+          limit: 20,
+          total: 0,
+          totalPages: 0,
+          hasNext: false,
+        ),
+      );
+
+  @override
+  Future<SubmitQueueEntryResponseDto> submitQueueEntry({
+    required String branchId,
+    required List<String> branchServiceIds,
+    required String idempotencyKey,
+  }) async =>
+      const SubmitQueueEntryResponseDto(
+        id: 'entry-1',
+        entryType: 'CUSTOMER_VISIT',
+        status: QueueEntryStatus.pendingApproval,
+        services: [
+          QueueEntryServiceDto(
+            branchServiceId: 'svc-1',
+            name: 'General Consultation',
+            price: 300,
+            durationMinutes: 15,
+            order: 0,
+          ),
+        ],
+      );
+}
+
 void main() {
   testWidgets('SplashScreen displays FlowGuard branding and tagline',
       (WidgetTester tester) async {
@@ -595,6 +751,8 @@ void main() {
               .overrideWithValue(_WidgetTestDiscoveryRepository()),
           favoritesRepositoryProvider
               .overrideWithValue(_WidgetTestFavoritesRepository()),
+          queueRepositoryProvider
+              .overrideWithValue(_WidgetTestQueueRepository()),
         ],
         child: const MaterialApp(
           home: BusinessDetailScreen(businessId: 'biz-1'),
@@ -603,8 +761,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    // Title and services
+    // Title, live queue availability, and services
     expect(find.text('City Clinic'), findsOneWidget);
+    expect(find.text('Open for Queue'), findsOneWidget);
     expect(find.text('General Consultation'), findsOneWidget);
     expect(find.text('Dental Checkup'), findsOneWidget);
 
@@ -615,22 +774,36 @@ void main() {
     expect(find.text(TextConstants.joinQueueButton), findsOneWidget);
     expect(find.text(TextConstants.bookAppointmentButton), findsOneWidget);
 
-    // Tap "Join Queue" to navigate to QueueSuccessScreen
+    // Tap "Join Queue" to navigate to SelectServicesScreen in queue mode
     await tester.tap(find.text(TextConstants.joinQueueButton));
     await tester.pumpAndSettle();
-    expect(find.text(TextConstants.queueJoinedTitle), findsOneWidget);
+    expect(find.text(TextConstants.selectServicesTitle), findsOneWidget);
   });
 
-  testWidgets('QueueTrackerScreen renders gauge, wait info, stepper, and actions',
+  testWidgets('QueueTrackerScreen renders gauge, status info, stepper, and actions',
       (WidgetTester tester) async {
+    late ProviderContainer container;
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: QueueTrackerScreen(),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
+          queueRepositoryProvider
+              .overrideWithValue(_WidgetTestQueueRepository()),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const MaterialApp(
+              home: QueueTrackerScreen(entryId: 'entry-1'),
+            );
+          },
         ),
       ),
     );
-    await tester.pump();
+    await container.read(authControllerProvider.notifier).restoreSession();
+    await tester.pumpAndSettle();
 
     // 1. Header icons
     expect(find.byIcon(Icons.chevron_left_rounded), findsOneWidget);
@@ -638,25 +811,24 @@ void main() {
 
     // 2. Token Gauge
     expect(find.text(TextConstants.yourToken), findsOneWidget);
-    expect(find.text(TextConstants.activeTokenNumber), findsOneWidget);
-    expect(find.text(TextConstants.waitingInLine), findsOneWidget);
+    expect(find.text('A-024'), findsOneWidget);
+    expect(find.text('Waiting'), findsAtLeastNWidgets(1));
 
-    // 3. Wait Info
-    expect(find.text('${TextConstants.approxPrefix}12 min'), findsOneWidget);
-    expect(find.text(TextConstants.estimatedWaitLabel), findsOneWidget);
-    expect(find.text('3 People Ahead'), findsOneWidget);
+    // 3. Lane & Service Info (no fabricated wait times)
+    expect(find.text('General Queue • VISIT'), findsOneWidget);
+    expect(find.text('General Consultation'), findsOneWidget);
 
     // 4. Stepper Timeline
-    expect(find.text(TextConstants.stepJoined), findsOneWidget);
-    expect(find.text(TextConstants.stepInQueue), findsOneWidget);
-    expect(find.text(TextConstants.stepNext), findsOneWidget);
+    expect(find.text('Requested'), findsOneWidget);
+    expect(find.text('Called / Ready'), findsOneWidget);
+    expect(find.text('In Service'), findsOneWidget);
 
     // 5. Business Card
     expect(find.text(TextConstants.businessLabel), findsOneWidget);
-    expect(find.text(TextConstants.sampleBusinessName), findsOneWidget);
+    expect(find.text('City Clinic'), findsOneWidget);
 
     // 6. Action buttons
-    expect(find.text(TextConstants.directionsButton), findsOneWidget);
+    expect(find.text('All Active Queues'), findsAtLeastNWidgets(1));
     expect(find.text(TextConstants.leaveQueueButton), findsOneWidget);
 
     // 7. Tap "Leave Queue" shows confirmation dialog
@@ -766,13 +938,31 @@ void main() {
 
   testWidgets('QueueSuccessScreen renders checkmark, title, and buttons',
       (WidgetTester tester) async {
+    late ProviderContainer container;
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: QueueSuccessScreen(tokenNumber: 'A-024'),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
+          queueRepositoryProvider
+              .overrideWithValue(_WidgetTestQueueRepository()),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const MaterialApp(
+              home: QueueSuccessScreen(
+                entryId: 'entry-1',
+                status: QueueEntryStatus.waiting,
+                tokenDisplay: 'A-024',
+              ),
+            );
+          },
         ),
       ),
     );
+    await container.read(authControllerProvider.notifier).restoreSession();
     await tester.pump();
 
     // 1. Checkmark icon
@@ -780,7 +970,7 @@ void main() {
 
     // 2. Titles
     expect(find.text(TextConstants.queueJoinedTitle), findsOneWidget);
-    expect(find.textContaining('Your token A-024 has been'), findsOneWidget);
+    expect(find.textContaining('Your token A-024 has been issued.'), findsOneWidget);
 
     // 3. Action Buttons
     expect(find.text(TextConstants.trackQueueButton), findsOneWidget);
@@ -789,7 +979,8 @@ void main() {
     // 4. Tap "Track Queue" replaces route to QueueTrackerScreen
     await tester.tap(find.text(TextConstants.trackQueueButton));
     await tester.pumpAndSettle();
-    expect(find.text(TextConstants.waitingInLine), findsOneWidget);
+    expect(find.text(TextConstants.yourToken), findsOneWidget);
+    expect(find.text('A-024'), findsOneWidget);
   });
 
   testWidgets(
@@ -1156,22 +1347,27 @@ void main() {
     expect(find.text(TextConstants.logOutButton), findsOneWidget);
   });
 
-  testWidgets('QueueInfoScreen renders queue info, token, wait time, and alert',
+  testWidgets('QueueInfoScreen renders public branch queue availability and lanes',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: QueueInfoScreen(),
+      ProviderScope(
+        overrides: [
+          queueRepositoryProvider
+              .overrideWithValue(_WidgetTestQueueRepository()),
+        ],
+        child: const MaterialApp(
+          home: QueueInfoScreen(branchId: 'br-1'),
         ),
       ),
     );
-    await tester.pump();
+    await tester.pumpAndSettle();
 
     expect(find.text(TextConstants.queueInfoTitle), findsOneWidget);
-    expect(find.text(TextConstants.tokenValueA024), findsOneWidget);
-    expect(find.text('~ 12 min'), findsOneWidget);
-    expect(find.text('3 People Ahead'), findsOneWidget);
-    expect(find.text(TextConstants.cancelQueueAction), findsOneWidget);
+    expect(find.text('City Clinic • Main Branch'), findsOneWidget);
+    expect(find.text('Open for Queue'), findsOneWidget);
+    expect(find.text('Serving: A-023'), findsOneWidget);
+    expect(find.text('Waiting: 2'), findsOneWidget);
+    expect(find.text(TextConstants.joinQueueButton), findsOneWidget);
   });
 
   testWidgets('AppointmentDetailsScreen renders confirmed hero card, info and action buttons',

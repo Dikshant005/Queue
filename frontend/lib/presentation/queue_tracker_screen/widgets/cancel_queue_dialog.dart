@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../../../constant/color_constants.dart';
 import '../../../constant/text_constants.dart';
+import '../../../data/models/queue_models.dart';
 import '../../cancellation_successful_screen/cancellation_successful_screen.dart';
 
-class CancelQueueDialog extends StatelessWidget {
-  final VoidCallback? onConfirmCancel;
+class CancelQueueDialog extends StatefulWidget {
+  final Future<QueueCancellationResultDto?> Function(String? reason)?
+      onConfirmCancel;
 
   const CancelQueueDialog({
     super.key,
@@ -13,13 +15,57 @@ class CancelQueueDialog extends StatelessWidget {
 
   static Future<bool?> show(
     BuildContext context, {
-    VoidCallback? onConfirmCancel,
+    Future<QueueCancellationResultDto?> Function(String? reason)?
+        onConfirmCancel,
   }) {
     return showDialog<bool>(
       context: context,
       barrierDismissible: true,
       builder: (ctx) => CancelQueueDialog(onConfirmCancel: onConfirmCancel),
     );
+  }
+
+  @override
+  State<CancelQueueDialog> createState() => _CancelQueueDialogState();
+}
+
+class _CancelQueueDialogState extends State<CancelQueueDialog> {
+  final TextEditingController _reasonController = TextEditingController();
+  bool _isSubmitting = false;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleConfirm() async {
+    if (_isSubmitting) return;
+
+    if (widget.onConfirmCancel == null) {
+      Navigator.of(context).pop(true);
+      return;
+    }
+
+    setState(() => _isSubmitting = true);
+    final reason = _reasonController.text.trim();
+    final result = await widget.onConfirmCancel!(
+      reason.isEmpty ? null : reason,
+    );
+    if (!mounted) return;
+
+    if (result != null) {
+      final navigator = Navigator.of(context);
+      navigator.pop(true);
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => const CancellationSuccessfulScreen(),
+        ),
+      );
+    } else {
+      setState(() => _isSubmitting = false);
+      Navigator.of(context).pop(false);
+    }
   }
 
   @override
@@ -43,7 +89,6 @@ class CancelQueueDialog extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            // Blue Exclamation Ring Icon
             Container(
               width: 52,
               height: 52,
@@ -64,8 +109,6 @@ class CancelQueueDialog extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-
-            // Title: "Cancel Queue?"
             const Text(
               TextConstants.cancelQueueTitle,
               style: TextStyle(
@@ -76,8 +119,6 @@ class CancelQueueDialog extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-
-            // Subtitle
             const Text(
               TextConstants.cancelQueueSubtitle,
               textAlign: TextAlign.center,
@@ -88,17 +129,38 @@ class CancelQueueDialog extends StatelessWidget {
                 height: 1.4,
               ),
             ),
-            const SizedBox(height: 24),
-
-            // Action Buttons: Keep Queue | Cancel Queue
+            const SizedBox(height: 16),
+            TextField(
+              controller: _reasonController,
+              enabled: !_isSubmitting,
+              maxLength: 500,
+              decoration: InputDecoration(
+                hintText: 'Optional reason',
+                counterText: '',
+                filled: true,
+                fillColor: const Color(0xFFF8FAFC),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
             Row(
               children: [
-                // Keep Queue
                 Expanded(
                   child: SizedBox(
                     height: 46,
                     child: OutlinedButton(
-                      onPressed: () => Navigator.of(context).pop(false),
+                      onPressed: _isSubmitting
+                          ? null
+                          : () => Navigator.of(context).pop(false),
                       style: OutlinedButton.styleFrom(
                         side: const BorderSide(
                           color: Color(0xFFCBD5E1),
@@ -120,22 +182,11 @@ class CancelQueueDialog extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 12),
-
-                // Cancel Queue
                 Expanded(
                   child: SizedBox(
                     height: 46,
                     child: ElevatedButton(
-                      onPressed: () {
-                        Navigator.of(context).pop(true);
-                        onConfirmCancel?.call();
-
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const CancellationSuccessfulScreen(),
-                          ),
-                        );
-                      },
+                      onPressed: _isSubmitting ? null : _handleConfirm,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFF0B132B),
                         foregroundColor: Colors.white,
@@ -144,13 +195,22 @@ class CancelQueueDialog extends StatelessWidget {
                           borderRadius: BorderRadius.circular(23),
                         ),
                       ),
-                      child: const Text(
-                        TextConstants.confirmCancelQueueButton,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
+                      child: _isSubmitting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text(
+                              TextConstants.confirmCancelQueueButton,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -162,4 +222,3 @@ class CancelQueueDialog extends StatelessWidget {
     );
   }
 }
-

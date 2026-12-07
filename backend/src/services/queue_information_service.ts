@@ -34,6 +34,7 @@ type QueueInformation = {
   }>;
   services: Array<{
     id: string;
+    branchServiceId: string;
     name: string;
     active: boolean;
     queueEnabled: boolean;
@@ -321,6 +322,7 @@ export const getBranchQueueInformation = async (
         SELECT jsonb_agg(
           jsonb_build_object(
             'id', branch_service."service_id",
+            'branchServiceId', branch_service."id",
             'name', service."name",
             'active', branch_service."is_active",
             'queueEnabled', branch_service."queue_enabled",

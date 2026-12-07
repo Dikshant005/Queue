@@ -1,48 +1,62 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../constant/color_constants.dart';
-import '../../../constant/text_constants.dart';
-import '../providers/queue_tracker_provider.dart';
+import '../../../data/models/queue_models.dart';
 
-class QueueStepperTimeline extends ConsumerWidget {
-  const QueueStepperTimeline({super.key});
+class QueueStepperTimeline extends StatelessWidget {
+  final CustomerQueueEntryDto entry;
+
+  const QueueStepperTimeline({
+    super.key,
+    required this.entry,
+  });
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final currentStep = ref.watch(queueTrackerProvider).currentStep;
+  Widget build(BuildContext context) {
+    if (entry.status == QueueEntryStatus.cancelled ||
+        entry.status == QueueEntryStatus.declined ||
+        entry.status == QueueEntryStatus.noShow) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 24),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFEF2F2),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFFECACA)),
+          ),
+          child: Text(
+            'Status: ${entry.status.displayLabel}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFFB91C1C),
+            ),
+          ),
+        ),
+      );
+    }
 
-    const steps = [
-      TextConstants.stepJoined,
-      TextConstants.stepInQueue,
-      TextConstants.stepNext,
-    ];
+    final currentStep = _stepIndex(entry.status);
+    const steps = ['Requested', 'Waiting', 'Called / Ready', 'In Service'];
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
         children: [
-          // Nodes and connecting lines
           Row(
             children: [
-              // Step 0 Node
               _buildStepNode(index: 0, currentStep: currentStep),
-
-              // Line 0 -> 1
               _buildConnectingLine(isDone: currentStep >= 1),
-
-              // Step 1 Node
               _buildStepNode(index: 1, currentStep: currentStep),
-
-              // Line 1 -> 2
               _buildConnectingLine(isDone: currentStep >= 2),
-
-              // Step 2 Node
               _buildStepNode(index: 2, currentStep: currentStep),
+              _buildConnectingLine(isDone: currentStep >= 3),
+              _buildStepNode(index: 3, currentStep: currentStep),
             ],
           ),
           const SizedBox(height: 8),
-
-          // Step Labels Row
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: List.generate(steps.length, (index) {
@@ -52,7 +66,7 @@ class QueueStepperTimeline extends ConsumerWidget {
                   steps[index],
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 11,
                     fontWeight: index <= currentStep
                         ? FontWeight.w700
                         : FontWeight.w500,
@@ -69,14 +83,30 @@ class QueueStepperTimeline extends ConsumerWidget {
     );
   }
 
-  Widget _buildStepNode({required int index, required int currentStep}) {
-    final isCompleted = index < currentStep;
-    final isActive = index == currentStep;
+  int _stepIndex(QueueEntryStatus status) {
+    switch (status) {
+      case QueueEntryStatus.pendingApproval:
+        return 0;
+      case QueueEntryStatus.waiting:
+        return 1;
+      case QueueEntryStatus.called:
+      case QueueEntryStatus.readyForService:
+        return 2;
+      case QueueEntryStatus.inService:
+      case QueueEntryStatus.completed:
+        return 3;
+      default:
+        return 0;
+    }
+  }
 
-    if (isCompleted || isActive) {
+  Widget _buildStepNode({required int index, required int currentStep}) {
+    final isCompletedOrActive = index <= currentStep;
+
+    if (isCompletedOrActive) {
       return Container(
-        width: 28,
-        height: 28,
+        width: 26,
+        height: 26,
         decoration: const BoxDecoration(
           color: ColorConstants.primaryBlue,
           shape: BoxShape.circle,
@@ -84,14 +114,14 @@ class QueueStepperTimeline extends ConsumerWidget {
         child: const Icon(
           Icons.check_rounded,
           color: Colors.white,
-          size: 16,
+          size: 15,
         ),
       );
     }
 
     return Container(
-      width: 28,
-      height: 28,
+      width: 26,
+      height: 26,
       decoration: BoxDecoration(
         color: Colors.white,
         shape: BoxShape.circle,
@@ -112,4 +142,3 @@ class QueueStepperTimeline extends ConsumerWidget {
     );
   }
 }
-

@@ -123,6 +123,7 @@ class BusinessSummaryDto {
 
 class BranchServiceDto {
   final String id;
+  final String? branchServiceId;
   final String name;
   final String? description;
   final double price;
@@ -132,6 +133,7 @@ class BranchServiceDto {
 
   const BranchServiceDto({
     required this.id,
+    this.branchServiceId,
     required this.name,
     this.description,
     required this.price,
@@ -140,9 +142,19 @@ class BranchServiceDto {
     required this.appointmentEnabled,
   });
 
+  String get submissionServiceId =>
+      (branchServiceId != null && branchServiceId!.isNotEmpty)
+          ? branchServiceId!
+          : id;
+
   factory BranchServiceDto.fromJson(Map<String, dynamic> json) {
+    final rawBranchServiceId = json['branchServiceId']?.toString().trim();
     return BranchServiceDto(
       id: json['id']?.toString() ?? '',
+      branchServiceId:
+          (rawBranchServiceId != null && rawBranchServiceId.isNotEmpty)
+              ? rawBranchServiceId
+              : null,
       name: json['name']?.toString() ?? '',
       description: json['description']?.toString(),
       price: asNullableDouble(json['price']) ?? 0,

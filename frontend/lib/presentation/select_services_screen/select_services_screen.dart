@@ -4,14 +4,18 @@ import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
 import '../../core/network/api_exception.dart';
 import '../../data/models/home_models.dart';
+import '../../data/models/queue_models.dart';
 import '../book_appointment_screen/widgets/book_appointment_bottom_sheet.dart';
 import '../business_detail_screen/providers/business_detail_provider.dart';
+import '../queue_success_screen/queue_success_screen.dart';
+import '../queue_tracker_screen/providers/queue_provider.dart';
 
 class SelectServicesScreen extends ConsumerStatefulWidget {
   final String? branchId;
   final String? branchName;
   final String? businessId;
   final String businessName;
+  final bool isQueueFlow;
 
   const SelectServicesScreen({
     super.key,
@@ -19,6 +23,7 @@ class SelectServicesScreen extends ConsumerStatefulWidget {
     this.branchName,
     this.businessId,
     this.businessName = TextConstants.sampleBusinessName,
+    this.isQueueFlow = false,
   });
 
   @override
@@ -27,14 +32,14 @@ class SelectServicesScreen extends ConsumerStatefulWidget {
 }
 
 class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
-  final Set<String> _selectedServiceIds = <String>{};
+  final Set<String> _appointmentSelectedServiceIds = <String>{};
 
-  void _toggleService(String serviceId) {
+  void _toggleAppointmentService(String serviceId) {
     setState(() {
-      if (_selectedServiceIds.contains(serviceId)) {
-        _selectedServiceIds.remove(serviceId);
+      if (_appointmentSelectedServiceIds.contains(serviceId)) {
+        _appointmentSelectedServiceIds.remove(serviceId);
       } else {
-        _selectedServiceIds.add(serviceId);
+        _appointmentSelectedServiceIds.add(serviceId);
       }
     });
   }
@@ -42,6 +47,22 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
   @override
   Widget build(BuildContext context) {
     final branchId = widget.branchId;
+
+    if (widget.isQueueFlow && branchId != null && branchId.isNotEmpty) {
+      ref.listen<String?>(
+        queueSubmissionControllerProvider(branchId).select((s) => s.errorMessage),
+        (previous, next) {
+          if (next != null && next != previous && context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(next),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          }
+        },
+      );
+    }
 
     return Scaffold(
       backgroundColor: ColorConstants.scaffoldBackground,
@@ -77,16 +98,18 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
-              const Text(
-                TextConstants.selectServicesSubtitle,
-                style: TextStyle(
+              Text(
+                widget.isQueueFlow
+                    ? 'Choose service(s) for the queue'
+                    : TextConstants.selectServicesSubtitle,
+                style: const TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w500,
                   color: Color(0xFF64748B),
                 ),
                 textAlign: TextAlign.center,
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               Expanded(
                 child: branchId == null || branchId.isEmpty
                     ? const Center(
@@ -95,7 +118,9 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                           style: TextStyle(color: ColorConstants.textBody),
                         ),
                       )
-                    : _buildServicesBody(branchId),
+                    : (widget.isQueueFlow
+                        ? _buildQueueServicesBody(branchId)
+                        : _buildAppointmentServicesBody(branchId)),
               ),
             ],
           ),
@@ -104,33 +129,15 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
     );
   }
 
-  Widget _buildServicesBody(String branchId) {
+  Widget _buildAppointmentServicesBody(String branchId) {
     final servicesAsync = ref.watch(branchServicesProvider(branchId));
 
     return servicesAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) {
-        final message =
-            error is ApiException ? error.message : 'Unable to load services.';
-        return Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: ColorConstants.textBody),
-              ),
-              const SizedBox(height: 12),
-              ElevatedButton(
-                onPressed: () =>
-                    ref.invalidate(branchServicesProvider(branchId)),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        );
-      },
+      error: (error, _) => _buildRetryError(
+        error is ApiException ? error.message : 'Unable to load services.',
+        () => ref.invalidate(branchServicesProvider(branchId)),
+      ),
       data: (page) {
         final services = page.items;
         if (services.isEmpty) {
@@ -143,7 +150,7 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
         }
 
         final selectedServices = services
-            .where((s) => _selectedServiceIds.contains(s.id))
+            .where((s) => _appointmentSelectedServiceIds.contains(s.id))
             .toList();
         final count = selectedServices.length;
 
@@ -155,8 +162,20 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                 itemCount: services.length,
                 itemBuilder: (context, index) {
                   final item = services[index];
-                  final isSelected = _selectedServiceIds.contains(item.id);
-                  return _buildServiceTile(item, isSelected);
+                  final isSelected =
+                      _appointmentSelectedServiceIds.contains(item.id);
+                  final canSelect = item.appointmentEnabled;
+                  return _buildServiceTile(
+                    item: item,
+                    isSelected: isSelected,
+                    canSelect: canSelect,
+                    isSingleSelect: false,
+                    unavailableLabel:
+                        canSelect ? null : 'Not available for appointments',
+                    onTap: canSelect
+                        ? () => _toggleAppointmentService(item.id)
+                        : null,
+                  );
                 },
               ),
             ),
@@ -198,14 +217,226 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
     );
   }
 
-  Widget _buildServiceTile(BranchServiceDto item, bool isSelected) {
-    final canSelect = item.appointmentEnabled || item.queueEnabled;
+  Widget _buildQueueServicesBody(String branchId) {
+    final servicesAsync = ref.watch(branchServicesProvider(branchId));
+    final queueInfoAsync = ref.watch(branchQueueInfoProvider(branchId));
+    final submissionState =
+        ref.watch(queueSubmissionControllerProvider(branchId));
 
+    if (servicesAsync.isLoading || queueInfoAsync.isLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+
+    if (servicesAsync.hasError) {
+      final err = servicesAsync.error;
+      return _buildRetryError(
+        err is ApiException ? err.message : 'Unable to load branch services.',
+        () => ref.invalidate(branchServicesProvider(branchId)),
+      );
+    }
+
+    if (queueInfoAsync.hasError) {
+      final err = queueInfoAsync.error;
+      return _buildRetryError(
+        err is ApiException ? err.message : 'Unable to load queue availability.',
+        () => ref.invalidate(branchQueueInfoProvider(branchId)),
+      );
+    }
+
+    final services = servicesAsync.valueOrNull?.items ?? const <BranchServiceDto>[];
+    final queueInfo = queueInfoAsync.valueOrNull;
+    if (services.isEmpty || queueInfo == null) {
+      return const Center(
+        child: Text(
+          'No queue services available at this branch.',
+          style: TextStyle(color: ColorConstants.textBody),
+        ),
+      );
+    }
+
+    final isTaskModel = queueInfo.branch.isTaskModel;
+    final canSubmitIntake = queueInfo.isAcceptingRequests;
+
+    // Cross-reference queue service eligibility from `GET /branches/:branchId/queue`.
+    final publicById = <String, PublicQueueServiceDto>{
+      for (final svc in queueInfo.services) svc.id: svc,
+    };
+
+    final selectedCount = submissionState.selectedServiceIds.length;
+    final isSelectionValid = isTaskModel
+        ? selectedCount == 1
+        : selectedCount >= 1;
+    final canPressSubmit =
+        canSubmitIntake && isSelectionValid && !submissionState.isSubmitting;
+
+    return Column(
+      children: [
+        _QueueIntakeBanner(
+          info: queueInfo,
+          isTaskModel: isTaskModel,
+        ),
+        if (submissionState.errorMessage != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFEF2F2),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: const Color(0xFFFECACA)),
+            ),
+            child: Text(
+              submissionState.errorMessage!,
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: Color(0xFFB91C1C),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        Expanded(
+          child: ListView.builder(
+            physics: const BouncingScrollPhysics(),
+            itemCount: services.length,
+            itemBuilder: (context, index) {
+              final item = services[index];
+              final publicMeta = publicById[item.id];
+              final submissionId = (publicMeta?.branchServiceId != null &&
+                      publicMeta!.branchServiceId!.isNotEmpty)
+                  ? publicMeta.branchServiceId!
+                  : item.submissionServiceId;
+              final serviceEligible = item.queueEnabled &&
+                  (publicMeta == null || publicMeta.acceptsNewRequests);
+              final canSelect = canSubmitIntake && serviceEligible && !submissionState.isSubmitting;
+              final isSelected =
+                  submissionState.selectedServiceIds.contains(submissionId);
+
+              String? unavailableLabel;
+              if (!item.queueEnabled) {
+                unavailableLabel = 'Not available for queue';
+              } else if (publicMeta != null && !publicMeta.acceptsNewRequests) {
+                unavailableLabel = !queueInfo.isAcceptingRequests
+                    ? queueInfo.availabilityLabel
+                    : 'Queue unavailable for this service';
+              }
+
+              return _buildServiceTile(
+                item: item,
+                isSelected: isSelected,
+                canSelect: canSelect,
+                isSingleSelect: isTaskModel,
+                unavailableLabel: unavailableLabel,
+                onTap: canSelect
+                    ? () {
+                        ref
+                            .read(queueSubmissionControllerProvider(branchId)
+                                .notifier)
+                            .toggleService(
+                              submissionId,
+                              isTaskModel: isTaskModel,
+                            );
+                      }
+                    : null,
+              );
+            },
+          ),
+        ),
+        SizedBox(
+          width: double.infinity,
+          height: 54,
+          child: ElevatedButton(
+            onPressed: canPressSubmit ? () => _submitQueue(branchId, isTaskModel) : null,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF0B132B),
+              disabledBackgroundColor: const Color(0xFFE2E8F0),
+              foregroundColor: Colors.white,
+              disabledForegroundColor: const Color(0xFF64748B),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(27),
+              ),
+            ),
+            child: submissionState.isSubmitting
+                ? const SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
+                  )
+                : Text(
+                    !canSubmitIntake
+                        ? queueInfo.availabilityLabel
+                        : '${TextConstants.joinQueueButton} ($selectedCount Selected)',
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+          ),
+        ),
+        const SizedBox(height: 18),
+      ],
+    );
+  }
+
+  Future<void> _submitQueue(String branchId, bool isTaskModel) async {
+    final result = await ref
+        .read(queueSubmissionControllerProvider(branchId).notifier)
+        .submit(isTaskModel: isTaskModel);
+    if (result == null || !mounted) return;
+
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => QueueSuccessScreen(
+          entryId: result.id,
+          status: result.status,
+          entryType: result.entryType,
+          tokenDisplay: result.tokenDisplay,
+          branchName: widget.branchName,
+          businessName: widget.businessName,
+          services: result.services,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRetryError(String message, VoidCallback onRetry) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: ColorConstants.textBody),
+          ),
+          const SizedBox(height: 12),
+          ElevatedButton(
+            onPressed: onRetry,
+            child: const Text('Retry'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildServiceTile({
+    required BranchServiceDto item,
+    required bool isSelected,
+    required bool canSelect,
+    required bool isSingleSelect,
+    String? unavailableLabel,
+    VoidCallback? onTap,
+  }) {
     return InkWell(
-      onTap: canSelect ? () => _toggleService(item.id) : null,
+      onTap: onTap,
       borderRadius: BorderRadius.circular(14),
       child: Opacity(
-        opacity: canSelect ? 1.0 : 0.5,
+        opacity: canSelect ? 1.0 : 0.55,
         child: Container(
           margin: const EdgeInsets.only(bottom: 12),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -267,6 +498,17 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                         color: Color(0xFF64748B),
                       ),
                     ),
+                    if (unavailableLabel != null) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        unavailableLabel,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFB45309),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -277,7 +519,7 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                   color: isSelected
                       ? ColorConstants.primaryBlue
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(6),
+                  borderRadius: BorderRadius.circular(isSingleSelect ? 11 : 6),
                   border: Border.all(
                     color: isSelected
                         ? ColorConstants.primaryBlue
@@ -286,10 +528,10 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
                   ),
                 ),
                 child: isSelected
-                    ? const Icon(
-                        Icons.check,
+                    ? Icon(
+                        isSingleSelect ? Icons.circle : Icons.check,
                         color: Colors.white,
-                        size: 15,
+                        size: isSingleSelect ? 10 : 15,
                       )
                     : null,
               ),
@@ -319,3 +561,65 @@ class _SelectServicesScreenState extends ConsumerState<SelectServicesScreen> {
   }
 }
 
+class _QueueIntakeBanner extends StatelessWidget {
+  final BranchQueueInfoDto info;
+  final bool isTaskModel;
+
+  const _QueueIntakeBanner({
+    required this.info,
+    required this.isTaskModel,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final isOpen = info.isAcceptingRequests;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isOpen ? const Color(0xFFEFF6FF) : const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isOpen ? const Color(0xFFBFDBFE) : const Color(0xFFFED7AA),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isOpen ? Icons.groups_rounded : Icons.pause_circle_outline,
+                size: 18,
+                color: isOpen
+                    ? ColorConstants.primaryBlue
+                    : const Color(0xFFC2410C),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${info.availabilityLabel} • ${isTaskModel ? 'TASK (Single Service)' : 'VISIT (Multi-Service)'}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: isOpen
+                        ? ColorConstants.primaryBlue
+                        : const Color(0xFFC2410C),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            info.availabilityDescription,
+            style: const TextStyle(
+              fontSize: 12,
+              color: ColorConstants.textHeadline,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
