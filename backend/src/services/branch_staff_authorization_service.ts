@@ -23,6 +23,7 @@ const allPermissions = [
   QueuePermission.EXECUTE_SERVICE,
   QueuePermission.CANCEL_ENTRIES,
   QueuePermission.CHECK_IN_APPOINTMENTS,
+  QueuePermission.MANAGE_APPOINTMENTS,
 ] as const satisfies readonly Permission[];
 
 const rolePermissions = {
