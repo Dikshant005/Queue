@@ -1,5 +1,9 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import {
+  notifyQueueRequestApproved,
+  notifyQueueRequestDeclined,
+} from "./notification_events.js";
 
 type ReviewActor = {
   userId: string;
@@ -31,6 +35,7 @@ type DeclineResult =
 type LockedReviewContext = {
   entry: {
     id: string;
+    customerId: string;
     status: string;
     entryType: string;
     queueLaneId: string;
@@ -136,6 +141,7 @@ const lockReviewContext = async (
     where: { id: entryId, branchId },
     select: {
       id: true,
+      customerId: true,
       status: true,
       entryType: true,
       queueLaneId: true,
@@ -360,6 +366,12 @@ export const approveQueueEntry = async (
         null,
       );
 
+      await notifyQueueRequestApproved(transaction, {
+        userId: entry.customerId,
+        branchId,
+        queueEntryId: entry.id,
+      });
+
       return {
         status: "APPROVED",
         entryId: entry.id,
@@ -414,5 +426,13 @@ export const declineQueueEntry = async (
       "DECLINED",
       reason,
     );
+
+    await notifyQueueRequestDeclined(transaction, {
+      userId: entry.customerId,
+      branchId,
+      queueEntryId: entry.id,
+      reason,
+    });
+
     return { status: "DECLINED", entryId: entry.id, reason };
   });

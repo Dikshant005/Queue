@@ -5,12 +5,17 @@ import {
   startDefaultNoShowWorker,
   stopDefaultNoShowWorker,
 } from "./workers/no_show_worker.js";
+import {
+  startDefaultNotificationWorker,
+  stopDefaultNotificationWorker,
+} from "./workers/notification_worker.js";
 
 const port = Number(process.env.PORT ?? 3000);
 
 const server = app.listen(port, () => {
   console.log(`FlowGuard backend listening on http://localhost:${port}`);
   startDefaultNoShowWorker();
+  startDefaultNotificationWorker();
 });
 
 let shuttingDown = false;
@@ -20,7 +25,10 @@ const shutdown = (signal: string) => {
   console.log(`\n${signal} received. Shutting down gracefully...`);
   server.close(async () => {
     try {
-      await stopDefaultNoShowWorker();
+      await Promise.all([
+        stopDefaultNoShowWorker(),
+        stopDefaultNotificationWorker(),
+      ]);
     } finally {
       await prisma.$disconnect();
       process.exit(0);

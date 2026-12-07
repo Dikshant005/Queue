@@ -1,5 +1,6 @@
 import { readNoShowWorkerConfig } from "../config/no_show_worker_config.js";
 import { prisma } from "../lib/prisma.js";
+import { notifyQueueRequestDeclined } from "./notification_events.js";
 import {
   lockEntryContext,
   recordEntryEvent,
@@ -128,6 +129,13 @@ export const processClosingPendingEntry = async (
         },
       },
     );
+
+    await notifyQueueRequestDeclined(transaction, {
+      userId: entry.customerId,
+      branchId,
+      queueEntryId: entry.id,
+      reason: BRANCH_CLOSED_DECLINE_REASON,
+    });
 
     return {
       status: "DECLINED_BRANCH_CLOSED",

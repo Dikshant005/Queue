@@ -2,6 +2,10 @@ import type { Prisma } from "../../generated/prisma/client.js";
 import { QueueStaffRole } from "../../generated/prisma/enums.js";
 import { prisma } from "../lib/prisma.js";
 import {
+  notifyQueueServiceCompleted,
+  notifyQueueServiceStarted,
+} from "./notification_events.js";
+import {
   lockEntryContext,
   recordEntryEvent,
   tokenData,
@@ -461,6 +465,13 @@ export const startQueueEntryService = async (
       },
     });
 
+    await notifyQueueServiceStarted(transaction, {
+      userId: entry.customerId,
+      branchId,
+      queueEntryId: entry.id,
+      tokenDisplay: updatedToken.token_display,
+    });
+
     return {
       status: "STARTED",
       data: {
@@ -596,6 +607,13 @@ export const completeQueueEntryService = async (
         previousStatus: "in_service",
         newStatus: "completed",
       },
+    });
+
+    await notifyQueueServiceCompleted(transaction, {
+      userId: entry.customerId,
+      branchId,
+      queueEntryId: entry.id,
+      tokenDisplay: updatedToken.token_display,
     });
 
     return {

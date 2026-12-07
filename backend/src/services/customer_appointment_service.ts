@@ -13,6 +13,11 @@ import {
   loadCustomerAppointmentById,
   type CustomerAppointmentSummary,
 } from "./customer_appointment_query_service.js";
+import {
+  notifyAppointmentBooked,
+  notifyAppointmentCancelled,
+  notifyAppointmentRescheduled,
+} from "./notification_events.js";
 
 export type BookAppointmentResult =
   | { status: "CREATED"; data: CustomerAppointmentSummary }
@@ -245,7 +250,14 @@ export const bookCustomerAppointment = async (
             },
           },
         },
-        select: { id: true },
+        select: { id: true, bookingNumber: true },
+      });
+
+      await notifyAppointmentBooked(transaction, {
+        userId: customerId,
+        branchId,
+        appointmentId: created.id,
+        bookingNumber: created.bookingNumber,
       });
 
       const summary = await loadCustomerAppointmentById(
@@ -402,6 +414,15 @@ export const cancelCustomerAppointment = async (
     if (!summary) {
       return { status: "APPOINTMENT_NOT_FOUND" };
     }
+
+    await notifyAppointmentCancelled(transaction, {
+      userId: customerId,
+      branchId: appt.branch_id,
+      appointmentId,
+      bookingNumber: summary.bookingNumber,
+      reason: input.reason ?? null,
+    });
+
     return { status: "CANCELLED", data: summary };
   });
 
@@ -580,7 +601,7 @@ export const rescheduleCustomerAppointment = async (
         },
       });
 
-      await transaction.appointmentEvent.create({
+      const rescheduleEvent = await transaction.appointmentEvent.create({
         data: {
           appointmentId,
           eventType: "RESCHEDULED",
@@ -595,6 +616,7 @@ export const rescheduleCustomerAppointment = async (
             newScheduledEnd: slotResult.scheduledEnd.toISOString(),
           },
         },
+        select: { id: true },
       });
 
       const summary = await loadCustomerAppointmentById(
@@ -606,6 +628,15 @@ export const rescheduleCustomerAppointment = async (
       if (!summary) {
         return { status: "APPOINTMENT_NOT_FOUND" };
       }
+
+      await notifyAppointmentRescheduled(transaction, {
+        userId: customerId,
+        branchId: ref.branchId,
+        appointmentId,
+        bookingNumber: summary.bookingNumber,
+        eventId: rescheduleEvent.id,
+      });
+
       return { status: "RESCHEDULED", data: summary };
     });
   } catch (error) {

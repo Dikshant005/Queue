@@ -1,5 +1,6 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import { notifyQueueTokenIssued } from "./notification_events.js";
 
 type TokenIssuanceActor = {
   userId: string;
@@ -311,6 +312,14 @@ export const allocateTokenForLockedEntry = async (
       actorUserId: input.actor.branchStaffId ? null : input.actor.userId,
       actorStaffId: input.actor.branchStaffId,
     },
+  });
+
+  await notifyQueueTokenIssued(transaction, {
+    userId: input.entry.customerId,
+    branchId: input.branchId,
+    queueEntryId: input.entry.id,
+    tokenId: token.id,
+    tokenDisplay: token.tokenDisplay,
   });
 
   return {

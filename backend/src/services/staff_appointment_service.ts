@@ -5,6 +5,11 @@ import {
   resolveBranchAppointmentTimezone,
 } from "./appointment_configuration_service.js";
 import { acquireBranchAppointmentLock } from "./appointment_scheduling_service.js";
+import {
+  notifyAppointmentCancelled,
+  notifyAppointmentCompleted,
+  notifyAppointmentNoShow,
+} from "./notification_events.js";
 import type { QueueOperationActor } from "./queue_lifecycle_helpers.js";
 import type { ListBranchAppointmentsQuery } from "../validators/staff_appointment_validator.js";
 
@@ -593,6 +598,31 @@ const transitionStaffAppointment = async (
       { includeEvents: true },
     );
     if (!updated) return { status: "APPOINTMENT_NOT_FOUND" };
+
+    if (spec.targetStatus === "cancelled") {
+      await notifyAppointmentCancelled(transaction, {
+        userId: updated.customer.id,
+        branchId,
+        appointmentId,
+        bookingNumber: updated.bookingNumber,
+        reason: spec.reason,
+      });
+    } else if (spec.targetStatus === "completed") {
+      await notifyAppointmentCompleted(transaction, {
+        userId: updated.customer.id,
+        branchId,
+        appointmentId,
+        bookingNumber: updated.bookingNumber,
+      });
+    } else if (spec.targetStatus === "no_show") {
+      await notifyAppointmentNoShow(transaction, {
+        userId: updated.customer.id,
+        branchId,
+        appointmentId,
+        bookingNumber: updated.bookingNumber,
+      });
+    }
+
     return { status: "OK", data: updated };
   });
 

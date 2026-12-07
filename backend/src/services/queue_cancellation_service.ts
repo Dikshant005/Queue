@@ -1,6 +1,7 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import type { QueueEntryStatus } from "../../generated/prisma/enums.js";
 import { prisma } from "../lib/prisma.js";
+import { notifyQueueEntryCancelled } from "./notification_events.js";
 import {
   lockEntryContext,
   recordEntryEvent,
@@ -170,6 +171,13 @@ const performCancellation = async (
       metadata: { capacityReleased: entry.capacityReserved },
     },
   );
+
+  await notifyQueueEntryCancelled(transaction, {
+    userId: entry.customerId,
+    branchId: input.branchId,
+    queueEntryId: entry.id,
+    reason: input.reason,
+  });
 
   return {
     status: "CANCELLED",

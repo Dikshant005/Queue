@@ -1,6 +1,11 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
 import {
+  notifyQueuePresenceConfirmed,
+  notifyQueueTokenCalled,
+  notifyQueueTokenSkipped,
+} from "./notification_events.js";
+import {
   activeSessionStatuses,
   lockEntryContext,
   lockLaneContext,
@@ -102,6 +107,8 @@ export const callNextQueueEntry = async (
     const candidates = await transaction.$queryRaw<
       Array<{
         id: string;
+        customer_id: string;
+        skip_count: number;
         capacity_reserved: boolean;
         token_id: string | null;
         token_number: number | null;
@@ -111,6 +118,8 @@ export const callNextQueueEntry = async (
       }>
     >`
       SELECT entry."id",
+             entry."customer_id",
+             entry."skip_count",
              entry."capacity_reserved",
              token."id" AS token_id,
              token."token_number",
@@ -207,6 +216,14 @@ export const callNextQueueEntry = async (
         previousStatus: "waiting",
         newStatus: "called",
       },
+    });
+
+    await notifyQueueTokenCalled(transaction, {
+      userId: candidate.customer_id,
+      branchId,
+      queueEntryId: candidate.id,
+      tokenDisplay: updatedToken.token_display,
+      skipCount: candidate.skip_count,
     });
 
     return {
@@ -314,6 +331,14 @@ export const skipCalledQueueEntry = async (
       },
     });
 
+    await notifyQueueTokenSkipped(transaction, {
+      userId: entry.customerId,
+      branchId,
+      queueEntryId: entry.id,
+      tokenDisplay: updatedToken.token_display,
+      skipCount: updatedEntries[0].skip_count,
+    });
+
     return {
       status: "SKIPPED",
       data: {
@@ -416,6 +441,13 @@ export const confirmQueueEntryPresence = async (
         previousStatus: "called",
         newStatus: "ready_for_service",
       },
+    });
+
+    await notifyQueuePresenceConfirmed(transaction, {
+      userId: entry.customerId,
+      branchId,
+      queueEntryId: entry.id,
+      tokenDisplay: updatedToken.token_display,
     });
 
     return {

@@ -129,6 +129,7 @@ model Business {
   businessMembers    BusinessMember[]
   favorites          Favorite[]
   ownerships         BusinessOwnership[]
+  notifications      Notification[]
 
   @@map("businesses")
 }
@@ -167,6 +168,7 @@ model Branch {
   queueEntries                   QueueEntry[]
   queueConfigurationEvents       QueueConfigurationEvent[]
   appointmentConfigurationEvents AppointmentConfigurationEvent[]
+  notifications                  Notification[]
 
   @@index([latitude, longitude])
   @@map("branches")
@@ -237,6 +239,7 @@ model User {
   queueConfigEventsAsUser        QueueConfigurationEvent[]       @relation("QueueConfigEventUserActor")
   appointmentConfigEventsAsUser  AppointmentConfigurationEvent[] @relation("AppointmentConfigEventUserActor")
   appointmentEvents              AppointmentEvent[]              @relation("AppointmentEventUserActor")
+  notificationPreference         NotificationPreference?
 
   @@map("users")
 }
@@ -322,12 +325,22 @@ model Favorite {
 }
 
 model UserDevice {
-  id       String @id @default(uuid()) @db.Uuid
-  userId   String @map("user_id") @db.Uuid
-  fcmToken String @map("fcm_token")
-  platform String
-  user     User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String    @id @default(uuid()) @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  fcmToken          String    @map("fcm_token")
+  platform          String
+  deviceLabel       String?   @map("device_label")
+  isActive          Boolean   @default(true) @map("is_active")
+  lastSeenAt        DateTime  @default(now()) @map("last_seen_at")
+  revokedAt         DateTime? @map("revoked_at")
+  invalidatedReason String?   @map("invalidated_reason")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, fcmToken])
+  @@index([userId, isActive])
+  @@index([fcmToken])
   @@map("user_devices")
 }
 
@@ -355,18 +368,65 @@ model SmsTrialUsage {
 }
 
 model Notification {
-  id          String    @id @default(uuid()) @db.Uuid
-  userId      String    @map("user_id") @db.Uuid
-  title       String
-  message     String
-  category    String
-  referenceId String?   @map("reference_id")
-  readAt      DateTime? @map("read_at")
-  createdAt   DateTime  @default(now()) @map("created_at")
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String              @id @default(uuid()) @db.Uuid
+  userId            String              @map("user_id") @db.Uuid
+  recipientRole     String              @default("CUSTOMER") @map("recipient_role")
+  recipientBranchId String?             @map("recipient_branch_id") @db.Uuid
+  title             String
+  message           String
+  category          String
+  eventType         String              @default("SYSTEM_NOTICE") @map("event_type")
+  referenceId       String?             @map("reference_id")
+  payload           Json?               @db.JsonB
+  businessId        String?             @map("business_id") @db.Uuid
+  branchId          String?             @map("branch_id") @db.Uuid
+  queueEntryId      String?             @map("queue_entry_id") @db.Uuid
+  appointmentId     String?             @map("appointment_id") @db.Uuid
+  idempotencyKey    String?             @unique(map: "uq_notification_idempotency_key") @map("idempotency_key")
+  readAt            DateTime?           @map("read_at")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  user              User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  business          Business?           @relation(fields: [businessId], references: [id], onDelete: SetNull)
+  branch            Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  queueEntry        QueueEntry?         @relation(fields: [queueEntryId], references: [id], onDelete: SetNull)
+  appointment       Appointment?        @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  outbox            NotificationOutbox?
 
   @@index([userId, createdAt])
+  @@index([userId, readAt, createdAt])
+  @@index([userId, category, createdAt])
   @@map("notifications")
+}
+
+model NotificationOutbox {
+  id             String       @id @default(uuid()) @db.Uuid
+  notificationId String       @unique @map("notification_id") @db.Uuid
+  status         String       @default("PENDING")
+  attempts       Int          @default(0)
+  maxAttempts    Int          @default(5) @map("max_attempts")
+  nextAttemptAt  DateTime     @default(now()) @map("next_attempt_at")
+  lastAttemptAt  DateTime?    @map("last_attempt_at")
+  deliveredAt    DateTime?    @map("delivered_at")
+  lastError      String?      @map("last_error")
+  lockedAt       DateTime?    @map("locked_at")
+  createdAt      DateTime     @default(now()) @map("created_at")
+  updatedAt      DateTime     @updatedAt @map("updated_at")
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextAttemptAt, createdAt])
+  @@map("notification_outbox")
+}
+
+model NotificationPreference {
+  userId             String   @id @map("user_id") @db.Uuid
+  pushEnabled        Boolean  @default(true) @map("push_enabled")
+  queueEnabled       Boolean  @default(true) @map("queue_enabled")
+  appointmentEnabled Boolean  @default(true) @map("appointment_enabled")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("notification_preferences")
 }
 
 model SupportTicket {
@@ -471,6 +531,7 @@ model Appointment {
   appointmentEvents    AppointmentEvent[]
   queueToken           QueueToken?
   reviews              Review[]
+  notifications        Notification[]
 
   @@index([branchId, scheduledStart])
   @@index([userId, status, scheduledStart])
@@ -714,6 +775,7 @@ model QueueEntry {
   services                       QueueEntryService[]
   token                          QueueToken?
   events                         QueueEntryEvent[]
+  notifications                  Notification[]
 
   @@unique([id, branchId])
   @@unique([id, sessionLaneId])

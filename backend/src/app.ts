@@ -12,6 +12,7 @@ import { customerAppointmentRoutes } from "./routes/customer_appointment_routes.
 import { customerHomeRoutes } from "./routes/customer_home_routes.js";
 import { discoveryRoutes } from "./routes/discovery_routes.js";
 import { favoritesRoutes } from "./routes/favorites_routes.js";
+import { notificationRoutes } from "./routes/notification_routes.js";
 import { queueEntryRoutes } from "./routes/queue_entry_routes.js";
 import { queueStaffRoutes } from "./routes/queue_staff_routes.js";
 import { staffAppointmentRoutes } from "./routes/staff_appointment_routes.js";
@@ -28,6 +29,7 @@ app.use("/api/v1", customerActivityRoutes);
 app.use("/api/v1", customerAppointmentRoutes);
 app.use("/api/v1", discoveryRoutes);
 app.use("/api/v1", favoritesRoutes);
+app.use("/api/v1", notificationRoutes);
 app.use("/api/v1", queueEntryRoutes);
 app.use("/api/v1", queueStaffRoutes);
 app.use("/api/v1", appointmentStaffRoutes);

@@ -1,5 +1,6 @@
 import { prisma } from "../lib/prisma.js";
 import { readNoShowWorkerConfig } from "../config/no_show_worker_config.js";
+import { notifyQueueNoShow } from "./notification_events.js";
 import {
   lockEntryContext,
   recordEntryEvent,
@@ -131,6 +132,13 @@ export const processExpiredNoShowEntry = async (
         },
       },
     );
+
+    await notifyQueueNoShow(transaction, {
+      userId: entry.customerId,
+      branchId,
+      queueEntryId: entry.id,
+      tokenDisplay: entry.token.tokenDisplay,
+    });
 
     return { status: "MARKED_NO_SHOW", entryId: entry.id, branchId };
   });
