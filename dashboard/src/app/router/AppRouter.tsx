@@ -3,14 +3,21 @@ import {
   ProtectedRoute,
   PublicOnlyRoute,
   RoleGuard,
+  WorkspaceRoleGuard,
 } from '@/app/router/RouteGuards'
 import { DashboardShell } from '@/components/layout/DashboardShell'
 import { AccessContextPage } from '@/pages/AccessContextPage'
+import { BranchesPage } from '@/pages/BranchesPage'
 import { BusinessesPage } from '@/pages/BusinessesPage'
+import { BusinessProfilePage } from '@/pages/BusinessProfilePage'
+import { BusinessVerificationPage } from '@/pages/BusinessVerificationPage'
 import { DashboardOverviewPage } from '@/pages/DashboardOverviewPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PlatformAdminPage } from '@/pages/PlatformAdminPage'
+import { RegisterBusinessPage } from '@/pages/RegisterBusinessPage'
+import { ServicesPage } from '@/pages/ServicesPage'
+import { StaffPage } from '@/pages/StaffPage'
 import { UnauthorizedPage } from '@/pages/UnauthorizedPage'
 
 export function AppRoutes() {
@@ -24,12 +31,59 @@ export function AppRoutes() {
         <Route element={<DashboardShell />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardOverviewPage />} />
+          <Route path="/onboarding/register" element={<RegisterBusinessPage />} />
           <Route
             path="/businesses"
             element={
               <RoleGuard allowedRoles={['BUSINESS_OWNER']}>
                 <BusinessesPage />
               </RoleGuard>
+            }
+          />
+          <Route
+            path="/business/profile"
+            element={
+              <WorkspaceRoleGuard allowedWorkspaceRoles={['BUSINESS_OWNER']}>
+                <BusinessProfilePage />
+              </WorkspaceRoleGuard>
+            }
+          />
+          <Route
+            path="/business/verification"
+            element={
+              <WorkspaceRoleGuard allowedWorkspaceRoles={['BUSINESS_OWNER']}>
+                <BusinessVerificationPage />
+              </WorkspaceRoleGuard>
+            }
+          />
+          <Route
+            path="/branches"
+            element={
+              <WorkspaceRoleGuard
+                allowedWorkspaceRoles={['BUSINESS_OWNER', 'BRANCH_MANAGER']}
+              >
+                <BranchesPage />
+              </WorkspaceRoleGuard>
+            }
+          />
+          <Route
+            path="/services"
+            element={
+              <WorkspaceRoleGuard
+                allowedWorkspaceRoles={['BUSINESS_OWNER', 'BRANCH_MANAGER']}
+              >
+                <ServicesPage />
+              </WorkspaceRoleGuard>
+            }
+          />
+          <Route
+            path="/staff"
+            element={
+              <WorkspaceRoleGuard
+                allowedWorkspaceRoles={['BUSINESS_OWNER', 'BRANCH_MANAGER']}
+              >
+                <StaffPage />
+              </WorkspaceRoleGuard>
             }
           />
           <Route

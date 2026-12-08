@@ -25,12 +25,22 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const { user } = useAuth()
-  const { hasAnyRole } = useWorkspace()
+  const { hasAnyRole, activeWorkspace } = useWorkspace()
 
-  const visibleItems = DASHBOARD_NAVIGATION.filter((item) =>
-    hasAnyRole(item.allowedRoles),
-  )
+  const activeWorkspaceRoles = activeWorkspace?.roles ?? []
+  const visibleItems = DASHBOARD_NAVIGATION.filter((item) => {
+    if (!hasAnyRole(item.allowedRoles)) {
+      return false
+    }
+    if (item.allowedWorkspaceRoles && item.allowedWorkspaceRoles.length > 0) {
+      return item.allowedWorkspaceRoles.some((role) =>
+        (activeWorkspaceRoles as readonly string[]).includes(role),
+      )
+    }
+    return true
+  })
   const workspaceItems = visibleItems.filter((item) => item.section === 'workspace')
+  const setupItems = visibleItems.filter((item) => item.section === 'setup')
   const systemItems = visibleItems.filter((item) => item.section === 'system')
 
   const renderSection = (title: string, items: typeof visibleItems) => {
@@ -118,6 +128,7 @@ export function Sidebar({
 
       <nav aria-label="Primary navigation" className="flex-1 space-y-5 overflow-y-auto px-2.5 py-4">
         {renderSection('Workspace', workspaceItems)}
+        {renderSection('Business Setup', setupItems)}
         {renderSection('System', systemItems)}
       </nav>
 

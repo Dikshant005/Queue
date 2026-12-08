@@ -7,12 +7,12 @@ import {
   Circle,
   GitBranch,
   KeyRound,
+  Plus,
   RefreshCw,
   ShieldCheck,
 } from 'lucide-react'
 import { Badge } from '@/components/common/Badge'
 import { Button } from '@/components/common/Button'
-import { EmptyState } from '@/components/common/EmptyState'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { type WorkspaceOption } from '@/features/workspace/context/workspaceContextValue'
 import { useWorkspace } from '@/features/workspace/hooks/useWorkspace'
@@ -197,6 +197,33 @@ function ActiveBusinessSummary({
             complete={completion.hasAssignedBranchService}
           />
         </div>
+
+        <div className="mt-4 flex flex-wrap gap-2 border-t border-[#E5E7EB] pt-4">
+          <Link
+            to="/business/profile"
+            className="inline-flex h-8 items-center rounded-md border border-[#D1D5DB] bg-white px-3 text-xs font-medium text-[#0A0A0B] hover:bg-[#F7F8FA]"
+          >
+            Edit profile
+          </Link>
+          <Link
+            to="/branches"
+            className="inline-flex h-8 items-center rounded-md border border-[#D1D5DB] bg-white px-3 text-xs font-medium text-[#0A0A0B] hover:bg-[#F7F8FA]"
+          >
+            Configure branches
+          </Link>
+          <Link
+            to="/services"
+            className="inline-flex h-8 items-center rounded-md border border-[#D1D5DB] bg-white px-3 text-xs font-medium text-[#0A0A0B] hover:bg-[#F7F8FA]"
+          >
+            Configure services
+          </Link>
+          <Link
+            to="/business/verification"
+            className="inline-flex h-8 items-center rounded-md bg-[#2563EB] px-3 text-xs font-medium text-white hover:bg-[#1D4ED8]"
+          >
+            Verification status
+          </Link>
+        </div>
       </section>
     </div>
   )
@@ -343,20 +370,59 @@ export function DashboardOverviewPage() {
       ) : activeWorkspace?.kind === 'STAFF' ? (
         <ActiveStaffBranchSummary workspace={activeWorkspace} />
       ) : isSuperAdmin ? null : (
-        <EmptyState
-          icon={Building2}
-          title="No business or branch memberships on this account"
-          description="Your session is authenticated, and GET /api/v1/auth/access-context returned no owned businesses, active branch staff memberships, or platform administrator access."
-          action={
-            <Link
-              to="/access"
-              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#D1D5DB] bg-white px-3 text-xs font-medium text-[#0A0A0B] hover:bg-[#F7F8FA]"
-            >
-              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Inspect session &amp; access</span>
-            </Link>
-          }
-        />
+        <section className="rounded-lg border border-[#E5E7EB] bg-white p-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="max-w-xl">
+              <div className="mb-2 inline-flex items-center gap-1.5 rounded border border-[#BFDBFE] bg-[#EFF6FF] px-2 py-0.5 text-[11px] font-medium text-[#1D4ED8]">
+                <Building2 className="h-3 w-3" aria-hidden="true" />
+                <span>Business Onboarding</span>
+              </div>
+              <h3 className="text-base font-semibold text-[#0A0A0B]">
+                Register and configure your business
+              </h3>
+              <p className="mt-1 text-xs leading-relaxed text-[#6B7280]">
+                No owned businesses or active branch staff memberships were found on this account. Start by registering a business profile, then add branches, configure your service catalogue, and submit for platform verification.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to="/onboarding/register"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[#2563EB] px-3.5 text-xs font-medium text-white hover:bg-[#1D4ED8]"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Register your business</span>
+              </Link>
+              <Link
+                to="/access"
+                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[#D1D5DB] bg-white px-3 text-xs font-medium text-[#0A0A0B] hover:bg-[#F7F8FA]"
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Session &amp; access</span>
+              </Link>
+            </div>
+          </div>
+
+          <ol className="mt-5 grid gap-3 border-t border-[#E5E7EB] pt-4 text-xs sm:grid-cols-3">
+            <li className="rounded-md border border-[#E5E7EB] bg-[#F7F8FA] p-3">
+              <p className="font-semibold text-[#0A0A0B]">1. Register business</p>
+              <p className="mt-1 text-[#6B7280]">
+                Create your business record in DRAFT status with name, description, and categories.
+              </p>
+            </li>
+            <li className="rounded-md border border-[#E5E7EB] bg-[#F7F8FA] p-3">
+              <p className="font-semibold text-[#0A0A0B]">2. Branches &amp; services</p>
+              <p className="mt-1 text-[#6B7280]">
+                Add at least one active branch, build your service catalogue, and assign branch pricing.
+              </p>
+            </li>
+            <li className="rounded-md border border-[#E5E7EB] bg-[#F7F8FA] p-3">
+              <p className="font-semibold text-[#0A0A0B]">3. Submit for review</p>
+              <p className="mt-1 text-[#6B7280]">
+                Submit completed setup for platform administrator verification before going live.
+              </p>
+            </li>
+          </ol>
+        </section>
       )}
 
       {workspaces.length > 1 && activeWorkspace && (

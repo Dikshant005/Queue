@@ -46,6 +46,64 @@ const BACKEND_STATUS_MESSAGES: Record<string, string> = {
   INSUFFICIENT_PERMISSION: 'You do not have permission to access this resource.',
   BUSINESS_OWNERSHIP_REQUIRED: 'Business ownership is required for this resource.',
   BUSINESS_NOT_FOUND: 'The requested business could not be found.',
+  BUSINESS_SUSPENDED: 'This business is suspended and cannot be modified.',
+  CATEGORY_NOT_FOUND: 'One or more selected categories could not be found.',
+  DUPLICATE_BUSINESS_NAME: 'You already own a business with this name.',
+  IDEMPOTENCY_KEY_CONFLICT:
+    'A different submission already used this request key. Review the form and try again.',
+  INVALID_VERIFICATION_TRANSITION:
+    'This business cannot be submitted for review in its current verification state.',
+  BUSINESS_NOT_APPROVED:
+    'Business must be verified (APPROVED) before activating public operations.',
+  BUSINESS_PROFILE_INCOMPLETE:
+    'Complete all required profile, branch, and branch-service setup items before activating.',
+  BUSINESS_HAS_ACTIVE_QUEUE_SESSION:
+    'Close active queue sessions before deactivating this business.',
+  BUSINESS_HAS_ACTIVE_QUEUE_ENTRIES:
+    'Resolve active queue entries before deactivating this business.',
+  BUSINESS_HAS_FUTURE_APPOINTMENTS:
+    'Cancel or complete future confirmed appointments before deactivating this business.',
+  BRANCH_NOT_FOUND: 'The requested branch could not be found.',
+  DUPLICATE_BRANCH_NAME: 'A branch with this name already exists in this business.',
+  BRANCH_HAS_ACTIVE_QUEUE_SESSION:
+    'Close the branch queue session before deactivating this branch.',
+  BRANCH_HAS_ACTIVE_QUEUE_ENTRIES:
+    'Resolve active queue entries before deactivating this branch.',
+  BRANCH_HAS_ACTIVE_APPOINTMENTS:
+    'Resolve future confirmed appointments before deactivating this branch.',
+  SERVICE_NOT_FOUND: 'The requested catalog service could not be found.',
+  DUPLICATE_SERVICE_NAME: 'A service with this name already exists in this business.',
+  BRANCH_SERVICE_NOT_FOUND: 'The branch service configuration could not be found.',
+  BRANCH_SERVICE_ALREADY_EXISTS:
+    'This catalog service is already assigned to the selected branch.',
+  SERVICE_HAS_ACTIVE_QUEUE_WORK:
+    'Resolve active queue entries using this service before disabling it.',
+  SERVICE_HAS_ACTIVE_QUEUE_SESSION:
+    'Close active queue sessions using this service before disabling it.',
+  SERVICE_HAS_FUTURE_APPOINTMENTS:
+    'Resolve future confirmed appointments for this service before disabling it.',
+  USER_NOT_FOUND: 'No FLOWGUARD user account was found for that identifier.',
+  USER_INACTIVE: 'This user account is inactive and cannot be added or activated.',
+  STAFF_NOT_FOUND: 'The branch staff membership could not be found.',
+  INVITATION_NOT_FOUND: 'The staff invitation could not be found.',
+  OWNER_REQUIRED_FOR_BRANCH_MANAGER:
+    'Only a business owner can assign, modify, invite, or revoke Branch Manager access.',
+  CANNOT_MODIFY_SELF_MEMBERSHIP:
+    'Branch managers cannot modify or remove their own staff membership.',
+  TARGET_IS_BUSINESS_OWNER:
+    'This user is already a business owner and cannot be added or invited as branch staff.',
+  STAFF_MEMBER_ALREADY_EXISTS:
+    'This user already has a staff membership on the selected branch.',
+  STAFF_DEACTIVATION_CONFLICTS_WITH_APPOINTMENTS:
+    'Reassign or complete upcoming confirmed appointments before deactivating or removing this staff member.',
+  STAFF_HAS_ACTIVE_QUEUE_ENTRIES:
+    'Reassign or complete active queue entries assigned to this staff member before deactivating or removing them.',
+  INVITATION_ALREADY_PENDING:
+    'A pending invitation already exists for this phone number on this branch.',
+  INVITATION_NOT_PENDING: 'Only pending invitations can be revoked.',
+  INVITATION_REVOKED: 'This invitation has been revoked.',
+  INVITATION_ALREADY_USED: 'This invitation has already been accepted.',
+  INVITATION_EXPIRED: 'This invitation has expired.',
   VALIDATION_ERROR: 'Please review the submitted fields and try again.',
   INTERNAL_SERVER_ERROR: 'An unexpected server error occurred. Please try again.',
 }

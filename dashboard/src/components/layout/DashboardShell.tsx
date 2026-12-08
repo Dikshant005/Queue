@@ -11,6 +11,9 @@ function resolvePageTitle(pathname: string): string {
   if (matched) {
     return matched.label
   }
+  if (pathname === '/onboarding/register') {
+    return 'Register Business'
+  }
   if (pathname === '/unauthorized') {
     return 'Access Restricted'
   }

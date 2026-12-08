@@ -1,4 +1,14 @@
-import { Building2, KeyRound, LayoutDashboard, ShieldCheck } from 'lucide-react'
+import {
+  BadgeCheck,
+  Building2,
+  GitBranch,
+  KeyRound,
+  Layers,
+  LayoutDashboard,
+  ShieldCheck,
+  SlidersHorizontal,
+  Users,
+} from 'lucide-react'
 import type { NavigationItem } from '@/types/navigation'
 
 export const DASHBOARD_NAVIGATION: readonly NavigationItem[] = [
@@ -18,6 +28,51 @@ export const DASHBOARD_NAVIGATION: readonly NavigationItem[] = [
     description: 'Owned businesses and verification status',
     allowedRoles: ['BUSINESS_OWNER'],
     section: 'workspace',
+  },
+  {
+    id: 'business-profile',
+    label: 'Business profile',
+    to: '/business/profile',
+    icon: SlidersHorizontal,
+    description: 'Business profile, categories, and operational status',
+    allowedWorkspaceRoles: ['BUSINESS_OWNER'],
+    section: 'setup',
+  },
+  {
+    id: 'business-verification',
+    label: 'Verification',
+    to: '/business/verification',
+    icon: BadgeCheck,
+    description: 'Verification readiness and review submission',
+    allowedWorkspaceRoles: ['BUSINESS_OWNER'],
+    section: 'setup',
+  },
+  {
+    id: 'branches',
+    label: 'Branches',
+    to: '/branches',
+    icon: GitBranch,
+    description: 'Branch configuration and status',
+    allowedWorkspaceRoles: ['BUSINESS_OWNER', 'BRANCH_MANAGER'],
+    section: 'setup',
+  },
+  {
+    id: 'services',
+    label: 'Services',
+    to: '/services',
+    icon: Layers,
+    description: 'Service catalogue and branch assignments',
+    allowedWorkspaceRoles: ['BUSINESS_OWNER', 'BRANCH_MANAGER'],
+    section: 'setup',
+  },
+  {
+    id: 'staff',
+    label: 'Staff',
+    to: '/staff',
+    icon: Users,
+    description: 'Branch staff roles, overrides, and invitations',
+    allowedWorkspaceRoles: ['BUSINESS_OWNER', 'BRANCH_MANAGER'],
+    section: 'setup',
   },
   {
     id: 'platform-admin',

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Building2, Search } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Building2, Plus, Search } from 'lucide-react'
 import { Badge } from '@/components/common/Badge'
 import { EmptyState } from '@/components/common/EmptyState'
 import { useWorkspace } from '@/features/workspace/hooks/useWorkspace'
@@ -51,6 +52,13 @@ export function BusinessesPage() {
             Select a business to set the active dashboard workspace context.
           </p>
         </div>
+        <Link
+          to="/onboarding/register"
+          className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[#2563EB] px-3 text-xs font-medium text-white hover:bg-[#1D4ED8]"
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Register business</span>
+        </Link>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

@@ -8,9 +8,12 @@ export interface NavigationItem {
   icon: LucideIcon
   description?: string
   /**
-   * When omitted or empty, accessible to any authenticated dashboard user.
-   * When provided, user must hold at least one matching role.
+   * Global role requirement (across any owned business, staff role, or platformAdmin).
    */
   allowedRoles?: readonly DashboardRole[]
-  section: 'workspace' | 'system'
+  /**
+   * Active workspace role requirement (scoped to the currently selected workspace).
+   */
+  allowedWorkspaceRoles?: readonly DashboardRole[]
+  section: 'workspace' | 'setup' | 'system'
 }
