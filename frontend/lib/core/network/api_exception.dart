@@ -232,6 +232,8 @@ class ApiException implements Exception {
       'RESCHEDULING_CUTOFF_PASSED':
           'The rescheduling cutoff time for this appointment has passed.',
       'ACTIVITY_NOT_FOUND': 'Activity item was not found.',
+      'NOTIFICATION_NOT_FOUND': 'Notification was not found.',
+      'DEVICE_NOT_FOUND': 'Registered push device was not found.',
       'INTERNAL_SERVER_ERROR':
           'Something went wrong on our side. Please try again.',
     };

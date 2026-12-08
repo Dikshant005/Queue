@@ -5,6 +5,7 @@ import '../../constant/text_constants.dart';
 import '../auth_screens/auth_screen.dart';
 import '../auth_screens/providers/auth_provider.dart';
 import '../help_support_screen/help_support_screen.dart';
+import '../notifications_screen/notification_preferences_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -62,7 +63,11 @@ class SettingsScreen extends ConsumerWidget {
               title: TextConstants.settingNotifications,
               subtitle: TextConstants.settingNotificationsSub,
               onTap: () {
-                _showInfoSnackBar(context, 'Notification preferences');
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const NotificationPreferencesScreen(),
+                  ),
+                );
               },
             ),
             _buildSettingTile(

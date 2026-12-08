@@ -5,10 +5,12 @@ import '../../data/repositories/auth_repository.dart';
 import '../../data/repositories/discovery_repository.dart';
 import '../../data/repositories/favorites_repository.dart';
 import '../../data/repositories/home_repository.dart';
+import '../../data/repositories/notification_repository.dart';
 import '../../data/repositories/queue_repository.dart';
 import '../../presentation/auth_screens/providers/auth_provider.dart';
 import '../location/location_service.dart';
 import '../network/dio_client.dart';
+import '../notifications/push_token_provider.dart';
 import '../storage/local_preferences.dart';
 import '../storage/token_storage.dart';
 
@@ -83,4 +85,15 @@ final appointmentRepositoryProvider = Provider<AppointmentRepository>((ref) {
 final activityRepositoryProvider = Provider<ActivityRepository>((ref) {
   final client = ref.watch(dioClientProvider);
   return ApiActivityRepository(dio: client.dio);
+});
+
+/// Push notification token provider (unconfigured by default until FCM setup).
+final pushTokenProvider = Provider<PushTokenProvider>(
+  (ref) => const UnconfiguredPushTokenProvider(),
+);
+
+/// Customer notification inbox, preferences, and device repository provider.
+final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiNotificationRepository(dio: client.dio);
 });

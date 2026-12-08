@@ -3,6 +3,7 @@ import '../../../core/network/api_exception.dart';
 import '../../../core/providers/core_providers.dart';
 import '../../../core/utils/phone_validator.dart';
 import '../../../data/models/auth_models.dart';
+import '../../notifications_screen/providers/notifications_provider.dart';
 
 enum AuthTab {
   login,
@@ -285,6 +286,11 @@ class AuthController extends Notifier<AuthState> {
   Future<void> logout() async {
     state = state.copyWith(isSubmitting: true, clearError: true);
     try {
+      if (ref.read(pushTokenProvider).isConfigured) {
+        await ref
+            .read(notificationDeviceControllerProvider.notifier)
+            .revokeRegisteredDeviceBeforeLogout();
+      }
       await ref.read(authRepositoryProvider).logout();
     } finally {
       state = const AuthState(status: AuthStatus.unauthenticated);

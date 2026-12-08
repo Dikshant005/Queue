@@ -5,6 +5,7 @@ import '../../../constant/color_constants.dart';
 import '../../../constant/dimen_constants.dart';
 import '../../../core/location/location_service.dart';
 import '../../notifications_screen/notifications_screen.dart';
+import '../../notifications_screen/providers/notifications_provider.dart';
 import '../../select_location_screen/providers/location_provider.dart';
 import '../providers/home_provider.dart';
 
@@ -44,9 +45,7 @@ class HomeHeader extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final locationState = ref.watch(locationControllerProvider);
-    final unreadCount =
-        ref.watch(homeControllerProvider).dashboard?.unreadNotificationCount ??
-            0;
+    final unreadCount = ref.watch(unreadNotificationCountProvider);
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -120,14 +119,28 @@ class HomeHeader extends ConsumerWidget {
             ),
             if (unreadCount > 0)
               Positioned(
-                right: 10,
-                top: 10,
+                right: 6,
+                top: 6,
                 child: Container(
-                  width: 9,
-                  height: 9,
-                  decoration: const BoxDecoration(
-                    color: Color(0xFFEF4444),
-                    shape: BoxShape.circle,
+                  key: const ValueKey('home-unread-badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 5,
+                    vertical: 1.5,
+                  ),
+                  constraints: const BoxConstraints(minWidth: 16, minHeight: 16),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEF4444),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    unreadCount > 99 ? '99+' : '$unreadCount',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      height: 1.1,
+                    ),
                   ),
                 ),
               ),

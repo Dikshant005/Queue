@@ -1073,7 +1073,7 @@ void main() {
     expect(find.text(TextConstants.menuAboutFlowguard), findsOneWidget);
   });
 
-  testWidgets('NotificationsScreen renders filter chips and notifications',
+  testWidgets('NotificationsScreen renders backend filter chips and unauthenticated prompt cleanly',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       const ProviderScope(
@@ -1087,18 +1087,19 @@ void main() {
     // 1. Title
     expect(find.text(TextConstants.notificationsTitle), findsOneWidget);
 
-    // 2. Filter chips
-    expect(find.text(TextConstants.notifFilterAll), findsOneWidget);
-    expect(find.text(TextConstants.notifFilterUpdates), findsOneWidget);
-    expect(find.text(TextConstants.notifFilterBookings), findsOneWidget);
-    expect(find.text(TextConstants.notifFilterOffers), findsOneWidget);
+    // 2. Backend-supported filter chips
+    expect(find.text('All'), findsOneWidget);
+    expect(find.text('Unread'), findsOneWidget);
+    expect(find.text('Queue'), findsOneWidget);
+    expect(find.text('Appointments'), findsOneWidget);
+    expect(find.text('System'), findsOneWidget);
 
-    // 3. Notifications
-    expect(find.text(TextConstants.notifTurnApproaching), findsOneWidget);
-    expect(find.text(TextConstants.notifAppointmentConfirmed), findsOneWidget);
-    expect(find.text(TextConstants.notifReferral), findsOneWidget);
-    expect(find.text(TextConstants.notifClinicUpdate), findsOneWidget);
-    expect(find.text(TextConstants.notifSpecialOffer), findsOneWidget);
+    // 3. Unauthenticated prompt (no fake sample notifications)
+    expect(
+      find.text('Please log in to view your notifications.'),
+      findsOneWidget,
+    );
+    expect(find.text(TextConstants.notifReferral), findsNothing);
   });
 
   testWidgets('QueueSuccessScreen renders checkmark, title, and buttons',

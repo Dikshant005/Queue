@@ -8,7 +8,9 @@ class NotificationFilterChips extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final activeFilter = ref.watch(notificationFilterProvider);
+    final activeFilter = ref.watch(
+      notificationsInboxControllerProvider.select((s) => s.activeChip),
+    );
 
     return SizedBox(
       height: 38,
@@ -22,8 +24,11 @@ class NotificationFilterChips extends ConsumerWidget {
           final isSelected = filter == activeFilter;
 
           return GestureDetector(
+            key: ValueKey('notif-filter-${filter.name}'),
             onTap: () {
-              ref.read(notificationFilterProvider.notifier).selectFilter(filter);
+              ref
+                  .read(notificationsInboxControllerProvider.notifier)
+                  .selectFilterChip(filter);
             },
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 180),
@@ -53,4 +58,3 @@ class NotificationFilterChips extends ConsumerWidget {
     );
   }
 }
-
