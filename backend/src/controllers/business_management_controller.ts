@@ -13,6 +13,7 @@ import {
   submitBusinessForVerification,
   updateOwnedBusinessCategories,
   updateOwnedBusinessProfile,
+  updateOwnedBusinessStatus,
 } from "../services/business_onboarding_service.js";
 import {
   assignServiceToBranch,
@@ -59,6 +60,7 @@ import {
   updateBranchStaffBodySchema,
   updateBusinessCategoriesBodySchema,
   updateBusinessProfileBodySchema,
+  updateBusinessStatusBodySchema,
   updateServiceBodySchema,
 } from "../validators/business_management_validator.js";
 
@@ -258,6 +260,36 @@ export const updateOwnedBusinessCategoriesRequest = async (
     userId,
     params.businessId,
     body.categoryIds,
+  );
+  if (result.status !== "OK") return respondFailure(res, result.status);
+  return res.status(200).json({ data: result.business });
+};
+
+export const updateOwnedBusinessStatusRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  const userId = requireUserId(req, res);
+  if (!userId) return;
+
+  const params = parse(businessParamsSchema, req.params, res);
+  if (!params) return;
+
+  const body = parse(updateBusinessStatusBodySchema, req.body, res);
+  if (!body) return;
+
+  const auth = await resolveBusinessOwnerAuthorization(
+    userId,
+    params.businessId,
+  );
+  if (auth.status !== "AUTHORIZED") {
+    return handleOwnerAuthFailure(res, auth.status);
+  }
+
+  const result = await updateOwnedBusinessStatus(
+    userId,
+    params.businessId,
+    body,
   );
   if (result.status !== "OK") return respondFailure(res, result.status);
   return res.status(200).json({ data: result.business });

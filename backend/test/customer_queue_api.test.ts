@@ -122,6 +122,7 @@ const createBranchFixture = async (
       description: `${label} description`,
       logo: `https://example.com/${label}.png`,
       status: "active",
+      verificationStatus: "APPROVED",
       ownerships: { create: { userId: ownerUserId } },
     },
     select: { id: true },

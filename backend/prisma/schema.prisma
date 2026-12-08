@@ -140,6 +140,19 @@ enum StaffInvitationStatus {
   EXPIRED
 }
 
+enum PlatformAdminRole {
+  SUPER_ADMIN
+}
+
+enum PlatformAdminAuditAction {
+  ADMIN_PROVISIONED
+  ADMIN_REVOKED
+  VERIFICATION_APPROVED
+  VERIFICATION_REJECTED
+  BUSINESS_SUSPENDED
+  BUSINESS_REINSTATED
+}
+
 model Category {
   id                 String             @id @default(uuid()) @db.Uuid
   name               String             @unique
@@ -158,14 +171,22 @@ model Business {
   verificationStatus         BusinessVerificationStatus? @map("verification_status")
   submittedForReviewAt       DateTime?                  @map("submitted_for_review_at")
   reviewedAt                 DateTime?                  @map("reviewed_at")
+  reviewedByAdminId          String?                    @map("reviewed_by_admin_id") @db.Uuid
   rejectionReason            String?                    @map("rejection_reason")
   suspensionReason           String?                    @map("suspension_reason")
+  suspendedAt                DateTime?                  @map("suspended_at")
+  suspendedByAdminId         String?                    @map("suspended_by_admin_id") @db.Uuid
+  reinstatedAt               DateTime?                  @map("reinstated_at")
+  reinstatedByAdminId        String?                    @map("reinstated_by_admin_id") @db.Uuid
   createdByUserId            String?                    @map("created_by_user_id") @db.Uuid
   registrationIdempotencyKey String?                    @map("registration_idempotency_key")
   registrationFingerprint    String?                    @map("registration_fingerprint")
   createdAt                  DateTime                   @default(now()) @map("created_at")
   updatedAt                  DateTime                   @default(now()) @updatedAt @map("updated_at")
   createdByUser              User?                      @relation("BusinessCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  reviewedByAdmin            PlatformAdmin?             @relation("BusinessReviewerAdmin", fields: [reviewedByAdminId], references: [id], onDelete: SetNull)
+  suspendedByAdmin           PlatformAdmin?             @relation("BusinessSuspenderAdmin", fields: [suspendedByAdminId], references: [id], onDelete: SetNull)
+  reinstatedByAdmin          PlatformAdmin?             @relation("BusinessReinstaterAdmin", fields: [reinstatedByAdminId], references: [id], onDelete: SetNull)
   businessCategories         BusinessCategory[]
   branches                   Branch[]
   services                   Service[]
@@ -176,8 +197,10 @@ model Business {
   supportTickets             SupportTicket[]
   staffInvitations           BranchStaffInvitation[]
   managementEvents           BusinessManagementEvent[]
+  platformAdminAuditEvents   PlatformAdminAuditEvent[]
 
   @@index([status, verificationStatus])
+  @@index([verificationStatus, submittedForReviewAt, createdAt])
   @@map("businesses")
 }
 
@@ -306,6 +329,11 @@ model User {
   acceptedStaffInvitations       BranchStaffInvitation[]         @relation("StaffInvitationAcceptedUser")
   businessMgmtEventsAsActor      BusinessManagementEvent[]       @relation("BusinessMgmtEventUserActor")
   businessMgmtEventsAsTarget     BusinessManagementEvent[]       @relation("BusinessMgmtEventTargetUser")
+  platformAdmin                  PlatformAdmin?                  @relation("PlatformAdminUser")
+  grantedPlatformAdmins          PlatformAdmin[]                 @relation("PlatformAdminGrantedBy")
+  revokedPlatformAdmins          PlatformAdmin[]                 @relation("PlatformAdminRevokedBy")
+  platformAuditEventsAsActor     PlatformAdminAuditEvent[]       @relation("PlatformAuditUserActor")
+  platformAuditEventsAsTarget    PlatformAdminAuditEvent[]       @relation("PlatformAuditTargetUser")
 
   @@map("users")
 }
@@ -1224,4 +1252,54 @@ model BusinessManagementEvent {
   @@index([businessId, createdAt])
   @@index([branchId, createdAt])
   @@map("business_management_events")
+}
+
+model PlatformAdmin {
+  id                     String                    @id @default(uuid()) @db.Uuid
+  userId                 String                    @unique @map("user_id") @db.Uuid
+  role                   PlatformAdminRole         @default(SUPER_ADMIN)
+  isActive               Boolean                   @default(true) @map("is_active")
+  note                   String?
+  grantedAt              DateTime                  @default(now()) @map("granted_at")
+  grantedByUserId        String?                   @map("granted_by_user_id") @db.Uuid
+  revokedAt              DateTime?                 @map("revoked_at")
+  revokedByUserId        String?                   @map("revoked_by_user_id") @db.Uuid
+  createdAt              DateTime                  @default(now()) @map("created_at")
+  updatedAt              DateTime                  @default(now()) @updatedAt @map("updated_at")
+  user                   User                      @relation("PlatformAdminUser", fields: [userId], references: [id], onDelete: Cascade)
+  grantedByUser          User?                     @relation("PlatformAdminGrantedBy", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+  revokedByUser          User?                     @relation("PlatformAdminRevokedBy", fields: [revokedByUserId], references: [id], onDelete: SetNull)
+  reviewedBusinesses     Business[]                @relation("BusinessReviewerAdmin")
+  suspendedBusinesses    Business[]                @relation("BusinessSuspenderAdmin")
+  reinstatedBusinesses   Business[]                @relation("BusinessReinstaterAdmin")
+  auditEvents            PlatformAdminAuditEvent[] @relation("PlatformAuditAdminActor")
+
+  @@index([isActive, revokedAt])
+  @@map("platform_admins")
+}
+
+model PlatformAdminAuditEvent {
+  id                         String                      @id @default(uuid()) @db.Uuid
+  actorAdminId               String?                     @map("actor_admin_id") @db.Uuid
+  actorUserId                String?                     @map("actor_user_id") @db.Uuid
+  targetUserId               String?                     @map("target_user_id") @db.Uuid
+  businessId                 String?                     @map("business_id") @db.Uuid
+  action                     PlatformAdminAuditAction
+  previousVerificationStatus BusinessVerificationStatus? @map("previous_verification_status")
+  newVerificationStatus      BusinessVerificationStatus? @map("new_verification_status")
+  previousOperationalStatus  String?                     @map("previous_operational_status")
+  newOperationalStatus       String?                     @map("new_operational_status")
+  reason                     String?
+  correlationId              String?                     @map("correlation_id")
+  metadata                   Json?                       @db.JsonB
+  createdAt                  DateTime                    @default(now()) @map("created_at")
+  actorAdmin                 PlatformAdmin?              @relation("PlatformAuditAdminActor", fields: [actorAdminId], references: [id], onDelete: SetNull)
+  actorUser                  User?                       @relation("PlatformAuditUserActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  targetUser                 User?                       @relation("PlatformAuditTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+  business                   Business?                   @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  @@index([businessId, createdAt])
+  @@index([actorAdminId, createdAt])
+  @@index([action, createdAt])
+  @@map("platform_admin_audit_events")
 }

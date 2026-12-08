@@ -36,7 +36,11 @@ const createUser = async (label: string) => {
 
 const createBusiness = async (label: string, status = "active") => {
   const business = await prisma.business.create({
-    data: { name: `${fixturePrefix}-${label}`, status },
+    data: {
+      name: `${fixturePrefix}-${label}`,
+      status,
+      verificationStatus: status === "active" ? "APPROVED" : null,
+    },
     select: { id: true },
   });
   fixtureBusinessIds.push(business.id);

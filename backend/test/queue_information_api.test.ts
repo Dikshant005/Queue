@@ -93,6 +93,7 @@ const createFixture = async (
         id: businessId,
         name: `${prefix}-${label}-business`,
         status: businessStatus,
+        verificationStatus: businessStatus === "active" ? "APPROVED" : null,
       },
     });
     await tx.branch.create({

@@ -68,7 +68,7 @@ export const listNearbyBusinesses = async (
       FROM "businesses" b
       JOIN "branches" br ON br."business_id" = b."id"
       WHERE b."status" = 'active'
-        AND (b."verification_status" IS NULL OR b."verification_status" = 'APPROVED')
+        AND b."verification_status" = 'APPROVED'
         AND br."is_active" = TRUE
     ),
     eligible AS (

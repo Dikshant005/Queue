@@ -202,6 +202,7 @@ const createBranchFixture = async (
     data: {
       name: `${prefix}-${label}-biz`,
       status: "active",
+      verificationStatus: "APPROVED",
     },
     select: { id: true },
   });

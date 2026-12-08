@@ -75,6 +75,7 @@ const createBusinessWithBranches = async (label: string) => {
     data: {
       name: `${prefix} Biz ${label}`,
       status: "active",
+      verificationStatus: "APPROVED",
     },
     select: { id: true },
   });

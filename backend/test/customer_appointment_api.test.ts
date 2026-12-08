@@ -190,10 +190,12 @@ const createAppointmentBranchFixture = async (
   } = {},
 ): Promise<AppointmentBranchFixture> => {
   const ownerId = await createUser(`${label}-owner`);
+  const businessStatus = options.businessStatus ?? "active";
   const business = await prisma.business.create({
     data: {
       name: `${prefix}-${label}-biz`,
-      status: options.businessStatus ?? "active",
+      status: businessStatus,
+      verificationStatus: businessStatus === "active" ? "APPROVED" : null,
     },
     select: { id: true },
   });

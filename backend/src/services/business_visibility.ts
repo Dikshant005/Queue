@@ -3,17 +3,14 @@ import type { Prisma } from "../../generated/prisma/client.js";
 
 /**
  * Customer-facing discovery/booking visibility predicate.
- * Unapproved or suspended businesses (`DRAFT`, `PENDING_REVIEW`, `REJECTED`,
- * `SUSPENDED`) are excluded even if `status` were ever set to `"active"`.
- * Pre-existing fixture rows with `verificationStatus: null` and
- * `status: "active"` remain supported for backward compatibility.
+ * Only businesses with operational `status: "active"` AND explicit
+ * `verificationStatus: "APPROVED"` are publicly discoverable/bookable.
+ * `DRAFT`, `PENDING_REVIEW`, `REJECTED`, `SUSPENDED`, and legacy `null`
+ * businesses remain hidden until explicitly verified and activated.
  */
 export const PUBLIC_BUSINESS_WHERE: Prisma.BusinessWhereInput = {
   status: "active",
-  OR: [
-    { verificationStatus: null },
-    { verificationStatus: BusinessVerificationStatus.APPROVED },
-  ],
+  verificationStatus: BusinessVerificationStatus.APPROVED,
 };
 
 export const isBusinessPubliclyVisible = (business: {
@@ -21,5 +18,4 @@ export const isBusinessPubliclyVisible = (business: {
   verificationStatus: BusinessVerificationStatus | null;
 }): boolean =>
   business.status === "active" &&
-  (business.verificationStatus === null ||
-    business.verificationStatus === BusinessVerificationStatus.APPROVED);
+  business.verificationStatus === BusinessVerificationStatus.APPROVED;

@@ -86,6 +86,7 @@ before(async () => {
       data: {
         name: `${fixturePrefix}-business-${index}`,
         status: "active",
+        verificationStatus: "APPROVED",
       },
       select: { id: true },
     });

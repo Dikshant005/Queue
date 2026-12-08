@@ -28,6 +28,8 @@
     "test:customer-queue": "tsx --test test/customer_queue_api.test.ts",
     "test:queue-integrity": "tsx --test test/queue_migration_integrity.test.ts",
     "test:business-management": "tsx --test test/business_onboarding_management_api.test.ts",
+    "test:admin-verification": "tsx --test test/admin_business_verification_api.test.ts",
+    "admin:super": "tsx src/scripts/manage_super_admin.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "queue:migration:dry-run": "tsx prisma/queue_migration_dry_run.ts",

@@ -194,6 +194,13 @@ export const updateBusinessCategoriesBodySchema = z
   })
   .strict();
 
+export const updateBusinessStatusBodySchema = z
+  .object({
+    status: z.enum(["active", "inactive"]),
+    reason: trimmedOptionalNullableText(300),
+  })
+  .strict();
+
 export const createBranchBodySchema = z
   .object({
     name: z.string().trim().min(2, "Branch name is required.").max(120),

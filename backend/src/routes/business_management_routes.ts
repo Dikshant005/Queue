@@ -26,6 +26,7 @@ import {
   updateManagedBranchStatusRequest,
   updateOwnedBusinessCategoriesRequest,
   updateOwnedBusinessProfileRequest,
+  updateOwnedBusinessStatusRequest,
 } from "../controllers/business_management_controller.js";
 import { authMiddleware } from "../middleware/auth_middleware.js";
 
@@ -48,6 +49,11 @@ router.put(
   "/business/businesses/:businessId/categories",
   authMiddleware,
   updateOwnedBusinessCategoriesRequest,
+);
+router.patch(
+  "/business/businesses/:businessId/status",
+  authMiddleware,
+  updateOwnedBusinessStatusRequest,
 );
 router.get(
   "/business/businesses/:businessId/verification",

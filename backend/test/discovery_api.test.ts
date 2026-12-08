@@ -39,6 +39,7 @@ const createBusiness = async (
       description: `${label} business description`,
       logo: `https://example.test/${label}.png`,
       status,
+      verificationStatus: status === "active" ? "APPROVED" : null,
     },
     select: { id: true },
   });

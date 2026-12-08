@@ -65,7 +65,7 @@ export const getBranchQueueInformation = async (
       WHERE branch."id" = ${branchId}::uuid
         AND branch."is_active"
         AND business."status" = 'active'
-        AND (business."verification_status" IS NULL OR business."verification_status" = 'APPROVED')
+        AND business."verification_status" = 'APPROVED'
     ),
     queue_configuration AS (
       SELECT

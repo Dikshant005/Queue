@@ -1,13 +1,21 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "../../generated/prisma/client.js";
-import { BusinessVerificationStatus } from "../../generated/prisma/enums.js";
+import {
+  BusinessVerificationStatus,
+  QueueEntryStatus,
+} from "../../generated/prisma/enums.js";
 import { prisma } from "../lib/prisma.js";
+import { acquireBranchAppointmentLock } from "./appointment_scheduling_service.js";
 import {
   acquireBusinessLock,
   acquireUserRegistrationLock,
   recordBusinessManagementEvent,
 } from "./business_authorization_service.js";
 import { isBusinessPubliclyVisible } from "./business_visibility.js";
+import {
+  acquireBranchQueueLock,
+  activeSessionStatuses,
+} from "./queue_lifecycle_helpers.js";
 import type { PaginationQuery } from "../validators/discovery_validator.js";
 import type {
   RegisterBusinessBody,
@@ -559,5 +567,117 @@ export const submitBusinessForVerification = async (
     return {
       status: "OK",
       verification: serializeVerificationSummary(updated),
+    };
+  });
+
+export const updateOwnedBusinessStatus = async (
+  userId: string,
+  businessId: string,
+  input: { status: "active" | "inactive"; reason?: string | null },
+): Promise<
+  | { status: "OK"; business: ReturnType<typeof serializeOwnerBusiness> }
+  | {
+      status:
+        | "BUSINESS_NOT_FOUND"
+        | "BUSINESS_SUSPENDED"
+        | "BUSINESS_NOT_APPROVED"
+        | "BUSINESS_PROFILE_INCOMPLETE"
+        | "BUSINESS_HAS_ACTIVE_QUEUE_SESSION"
+        | "BUSINESS_HAS_ACTIVE_QUEUE_ENTRIES"
+        | "BUSINESS_HAS_FUTURE_APPOINTMENTS";
+    }
+> =>
+  prisma.$transaction(async (transaction) => {
+    await acquireBusinessLock(transaction, businessId);
+
+    const existing = await transaction.business.findUnique({
+      where: { id: businessId },
+      select: ownerBusinessSelect,
+    });
+    if (!existing) return { status: "BUSINESS_NOT_FOUND" };
+
+    if (existing.verificationStatus === BusinessVerificationStatus.SUSPENDED) {
+      return { status: "BUSINESS_SUSPENDED" };
+    }
+    if (existing.verificationStatus !== BusinessVerificationStatus.APPROVED) {
+      return { status: "BUSINESS_NOT_APPROVED" };
+    }
+
+    if (input.status === "active") {
+      const completion = buildProfileCompletion(existing);
+      if (!completion.isComplete) {
+        return { status: "BUSINESS_PROFILE_INCOMPLETE" };
+      }
+    } else if (existing.status === "active") {
+      const branchIds = existing.branches.map((b) => b.id).sort();
+      for (const branchId of branchIds) {
+        await acquireBranchQueueLock(transaction, branchId);
+        await acquireBranchAppointmentLock(transaction, branchId);
+      }
+
+      if (branchIds.length > 0) {
+        const [activeSession, activeEntry, futureAppointment] =
+          await Promise.all([
+            transaction.queueSession.findFirst({
+              where: {
+                branchId: { in: branchIds },
+                status: { in: [...activeSessionStatuses] },
+              },
+              select: { id: true },
+            }),
+            transaction.queueEntry.findFirst({
+              where: {
+                branchId: { in: branchIds },
+                status: {
+                  in: [
+                    QueueEntryStatus.PENDING_APPROVAL,
+                    QueueEntryStatus.WAITING,
+                    QueueEntryStatus.CALLED,
+                    QueueEntryStatus.READY_FOR_SERVICE,
+                    QueueEntryStatus.IN_SERVICE,
+                  ],
+                },
+              },
+              select: { id: true },
+            }),
+            transaction.appointment.findFirst({
+              where: {
+                branchId: { in: branchIds },
+                status: "confirmed",
+                scheduledEnd: { gt: new Date() },
+              },
+              select: { id: true },
+            }),
+          ]);
+
+        if (activeSession) return { status: "BUSINESS_HAS_ACTIVE_QUEUE_SESSION" };
+        if (activeEntry) return { status: "BUSINESS_HAS_ACTIVE_QUEUE_ENTRIES" };
+        if (futureAppointment) return { status: "BUSINESS_HAS_FUTURE_APPOINTMENTS" };
+      }
+    }
+
+    const updated = await transaction.business.update({
+      where: { id: businessId },
+      data: { status: input.status },
+      select: ownerBusinessSelect,
+    });
+
+    await recordBusinessManagementEvent(transaction, {
+      businessId,
+      entityType: "BUSINESS",
+      entityId: businessId,
+      action:
+        input.status === "active"
+          ? "BUSINESS_ACTIVATED"
+          : "BUSINESS_DEACTIVATED",
+      actor: { userId, branchStaffId: null, isOwner: true },
+      reason: input.reason ?? null,
+      previousState: { status: existing.status },
+      newState: { status: updated.status },
+    });
+
+    return {
+      status: "OK",
+      business: serializeOwnerBusiness(updated),
     };
   });
