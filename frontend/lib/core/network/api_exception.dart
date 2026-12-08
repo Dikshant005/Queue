@@ -234,6 +234,25 @@ class ApiException implements Exception {
       'ACTIVITY_NOT_FOUND': 'Activity item was not found.',
       'NOTIFICATION_NOT_FOUND': 'Notification was not found.',
       'DEVICE_NOT_FOUND': 'Registered push device was not found.',
+      'QUEUE_ENTRY_NOT_FOUND': 'Queue entry was not found.',
+      'REVIEW_NOT_FOUND': 'Review could not be found.',
+      'INVALID_REVIEW_SERVICE':
+          'Selected service does not match this completed visit or appointment.',
+      'INTERACTION_NOT_COMPLETED':
+          'Only completed queue visits or appointments can be reviewed.',
+      'REVIEW_ALREADY_EXISTS':
+          'A review has already been submitted for this interaction.',
+      'CANNOT_REPORT_OWN_REVIEW': 'You cannot report your own review.',
+      'REVIEW_ALREADY_REPORTED': 'You have already reported this review.',
+      'TICKET_NOT_FOUND': 'Support ticket could not be found.',
+      'TICKET_NOT_OPEN_FOR_MESSAGES':
+          'This ticket is no longer open for new messages.',
+      'INVALID_TICKET_STATUS_TRANSITION':
+          'This status change is not allowed for the ticket right now.',
+      'REOPEN_WINDOW_EXPIRED':
+          'The reopen window for this closed ticket has expired.',
+      'IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_PAYLOAD':
+          'This request key was already used with different details. Please submit again.',
       'INTERNAL_SERVER_ERROR':
           'Something went wrong on our side. Please try again.',
     };

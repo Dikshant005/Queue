@@ -6,6 +6,7 @@ import '../active_queues_screen/active_queues_screen.dart';
 import '../favorites_screen/favorites_screen.dart';
 import '../help_support_screen/help_support_screen.dart';
 import '../my_appointments_screen/my_appointments_screen.dart';
+import '../my_reviews_screen/my_reviews_screen.dart';
 import '../notifications_screen/notifications_screen.dart';
 import '../queue_history_screen/queue_history_screen.dart';
 import 'widgets/profile_header.dart';
@@ -111,6 +112,17 @@ class ProfileScreen extends ConsumerWidget {
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => const NotificationsScreen(),
+                    ),
+                  );
+                },
+              ),
+              ProfileMenuItem(
+                icon: Icons.star_outline_rounded,
+                title: 'My Reviews',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const MyReviewsScreen(),
                     ),
                   );
                 },

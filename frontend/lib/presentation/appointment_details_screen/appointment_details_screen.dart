@@ -4,9 +4,12 @@ import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
 import '../../core/utils/branch_time.dart';
 import '../../data/models/appointment_models.dart';
+import '../../data/models/support_models.dart';
 import '../auth_screens/providers/auth_provider.dart';
 import '../book_appointment_screen/providers/appointment_provider.dart';
 import '../cancel_appointment_screen/cancel_appointment_screen.dart';
+import '../create_support_ticket_screen/create_support_ticket_screen.dart';
+import '../rate_review_screen/rate_review_screen.dart';
 import '../reschedule_appointment_screen/reschedule_appointment_screen.dart';
 
 class AppointmentDetailsScreen extends ConsumerWidget {
@@ -354,6 +357,125 @@ class AppointmentDetailsScreen extends ConsumerWidget {
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 18),
+          ] else if (appt.status == AppointmentStatus.completed) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: SizedBox(
+                    height: 50,
+                    child: OutlinedButton.icon(
+                      key: const ValueKey('appt-write-review-btn'),
+                      onPressed: () {
+                        final seen = <String>{};
+                        final options = <ReviewServiceOption>[];
+                        for (final svc in appt.services) {
+                          if (svc.serviceId.isNotEmpty &&
+                              seen.add(svc.serviceId)) {
+                            options.add(
+                              ReviewServiceOption(
+                                id: svc.serviceId,
+                                name: svc.name,
+                              ),
+                            );
+                          }
+                        }
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => RateReviewScreen(
+                              appointmentId: appt.id,
+                              businessId: appt.branch.business.id,
+                              clinicName: appt.branch.business.name,
+                              serviceOptions: options,
+                            ),
+                          ),
+                        );
+                      },
+                      icon: const Icon(
+                        Icons.rate_review_outlined,
+                        color: ColorConstants.primaryBlue,
+                        size: 18,
+                      ),
+                      label: const Text(
+                        'Write Review',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: ColorConstants.primaryBlue,
+                        ),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(
+                          color: ColorConstants.primaryBlue,
+                          width: 1.5,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(25),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                OutlinedButton.icon(
+                  key: const ValueKey('appt-support-btn'),
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => CreateSupportTicketScreen(
+                          defaultCategory: SupportCategory.appointmentIssue,
+                          appointmentId: appt.id,
+                          relatedEntityLabel:
+                              '${appt.branch.business.name} • #${appt.bookingNumber}',
+                        ),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.headset_mic_outlined, size: 17),
+                  label: const Text('Help'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: ColorConstants.textHeadline,
+                    side: const BorderSide(color: Color(0xFFE2E8F0)),
+                    minimumSize: const Size(0, 50),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(25),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+          ] else ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 46,
+              child: OutlinedButton.icon(
+                key: const ValueKey('appt-support-btn'),
+                onPressed: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => CreateSupportTicketScreen(
+                        defaultCategory: SupportCategory.appointmentIssue,
+                        appointmentId: appt.id,
+                        relatedEntityLabel:
+                            '${appt.branch.business.name} • #${appt.bookingNumber}',
+                      ),
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.headset_mic_outlined, size: 17),
+                label: const Text('Need Help with This Booking?'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: ColorConstants.textHeadline,
+                  side: const BorderSide(color: Color(0xFFE2E8F0)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(23),
+                  ),
+                ),
+              ),
             ),
             const SizedBox(height: 18),
           ],

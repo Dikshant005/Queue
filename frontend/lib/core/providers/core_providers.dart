@@ -7,6 +7,8 @@ import '../../data/repositories/favorites_repository.dart';
 import '../../data/repositories/home_repository.dart';
 import '../../data/repositories/notification_repository.dart';
 import '../../data/repositories/queue_repository.dart';
+import '../../data/repositories/review_repository.dart';
+import '../../data/repositories/support_repository.dart';
 import '../../presentation/auth_screens/providers/auth_provider.dart';
 import '../location/location_service.dart';
 import '../network/dio_client.dart';
@@ -96,4 +98,16 @@ final pushTokenProvider = Provider<PushTokenProvider>(
 final notificationRepositoryProvider = Provider<NotificationRepository>((ref) {
   final client = ref.watch(dioClientProvider);
   return ApiNotificationRepository(dio: client.dio);
+});
+
+/// Customer reviews and reporting repository provider.
+final reviewRepositoryProvider = Provider<ReviewRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiReviewRepository(dio: client.dio);
+});
+
+/// Customer support tickets and messaging repository provider.
+final supportRepositoryProvider = Provider<SupportRepository>((ref) {
+  final client = ref.watch(dioClientProvider);
+  return ApiSupportRepository(dio: client.dio);
 });

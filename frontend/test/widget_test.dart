@@ -1676,16 +1676,31 @@ void main() {
     expect(find.text(TextConstants.viewAppointmentsLink), findsOneWidget);
   });
 
-  testWidgets('RateReviewScreen renders star rating, feedback input, and tags',
+  testWidgets('RateReviewScreen requires valid source interaction and renders review inputs when eligible',
       (WidgetTester tester) async {
+    late ProviderContainer container;
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: RateReviewScreen(),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const MaterialApp(
+              home: RateReviewScreen(
+                queueEntryId: 'q-entry-1',
+                clinicName: 'Northside Clinic',
+              ),
+            );
+          },
         ),
       ),
     );
-    await tester.pump();
+    await container.read(authControllerProvider.notifier).restoreSession();
+    await tester.pumpAndSettle();
 
     expect(find.text(TextConstants.rateReviewTitle), findsOneWidget);
     expect(find.text(TextConstants.yourRatingTitle), findsOneWidget);
@@ -1696,7 +1711,20 @@ void main() {
     expect(find.text(TextConstants.submitReviewButton), findsOneWidget);
   });
 
-  testWidgets('HelpSupportScreen renders options and ticket creation button',
+  testWidgets('RateReviewScreen prompts login when unauthenticated',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const ProviderScope(
+        child: MaterialApp(
+          home: RateReviewScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('Please log in to write or manage a review.'), findsOneWidget);
+  });
+
+  testWidgets('HelpSupportScreen renders options, tickets shortcut, and ticket creation button',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       const ProviderScope(
@@ -1709,32 +1737,46 @@ void main() {
 
     expect(find.text(TextConstants.helpSupportTitle), findsOneWidget);
     expect(find.text(TextConstants.howCanWeHelp), findsOneWidget);
+    expect(find.text('My Support Tickets'), findsOneWidget);
     expect(find.text(TextConstants.faqTitle), findsOneWidget);
     expect(find.text(TextConstants.contactSupportTitle), findsOneWidget);
     expect(find.text(TextConstants.reportProblemTitle), findsOneWidget);
     expect(find.text(TextConstants.createSupportTicketButton), findsOneWidget);
   });
 
-  testWidgets('CreateSupportTicketScreen renders category, priority, and submit button',
+  testWidgets('CreateSupportTicketScreen renders Subject, Category, and Description without fake priority or attachments',
       (WidgetTester tester) async {
+    late ProviderContainer container;
     await tester.pumpWidget(
-      const ProviderScope(
-        child: MaterialApp(
-          home: CreateSupportTicketScreen(),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(
+            const _WidgetTestAuthRepository(restoredAuthenticated: true),
+          ),
+        ],
+        child: Consumer(
+          builder: (context, ref, _) {
+            container = ProviderScope.containerOf(context);
+            return const MaterialApp(
+              home: CreateSupportTicketScreen(),
+            );
+          },
         ),
       ),
     );
-    await tester.pump();
+    await container.read(authControllerProvider.notifier).restoreSession();
+    await tester.pumpAndSettle();
 
     expect(find.text(TextConstants.createSupportTicketTitle), findsOneWidget);
+    expect(find.text('Subject'), findsOneWidget);
     expect(find.text(TextConstants.issueCategoryLabel), findsOneWidget);
-    expect(find.text(TextConstants.priorityLabel), findsOneWidget);
     expect(find.text(TextConstants.descriptionLabel), findsOneWidget);
-    expect(find.text(TextConstants.attachFilesOptional), findsOneWidget);
     expect(find.text(TextConstants.submitTicketButton), findsOneWidget);
+    expect(find.text(TextConstants.priorityLabel), findsNothing);
+    expect(find.text(TextConstants.attachFilesOptional), findsNothing);
   });
 
-  testWidgets('TicketDetailsScreen renders ticket summary, chat messages, and send bar',
+  testWidgets('TicketDetailsScreen handles missing ticket selection cleanly without fake chat threads',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       const ProviderScope(
@@ -1746,11 +1788,12 @@ void main() {
     await tester.pump();
 
     expect(find.text(TextConstants.ticketDetailsTitle), findsOneWidget);
-    expect(find.text(TextConstants.sampleTicketId), findsOneWidget);
-    expect(find.text(TextConstants.statusInProgress), findsOneWidget);
-    expect(find.text(TextConstants.issueTitle), findsOneWidget);
-    expect(find.text(TextConstants.sampleUserMessage), findsOneWidget);
-    expect(find.text(TextConstants.sampleAgentMessage), findsOneWidget);
-    expect(find.text(TextConstants.addMessageHint), findsOneWidget);
+    expect(find.text(TextConstants.sampleTicketId), findsNothing);
+    expect(
+      find.text(
+        'Select a support ticket from your list to view conversation details.',
+      ),
+      findsOneWidget,
+    );
   });
 }

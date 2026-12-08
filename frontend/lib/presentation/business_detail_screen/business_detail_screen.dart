@@ -5,10 +5,11 @@ import '../../constant/dimen_constants.dart';
 import '../../core/network/api_exception.dart';
 import '../../data/models/discovery_models.dart';
 import '../../data/models/queue_models.dart';
+import '../auth_screens/providers/auth_provider.dart';
 import '../favorites_screen/providers/favorites_provider.dart';
 import '../queue_info_screen/queue_info_screen.dart';
 import '../queue_tracker_screen/providers/queue_provider.dart';
-import '../rate_review_screen/rate_review_screen.dart';
+import '../rate_review_screen/providers/review_provider.dart';
 import 'providers/business_detail_provider.dart';
 import 'widgets/detail_bottom_actions.dart';
 import 'widgets/detail_header_image.dart';
@@ -633,49 +634,158 @@ class _ReviewsTabContent extends ConsumerWidget {
                           ),
                         ),
                       ],
+                      if (ref.watch(authControllerProvider).isAuthenticated) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton.icon(
+                            key: ValueKey('report-review-${review.id}'),
+                            onPressed: () =>
+                                _showReportReviewDialog(context, ref, review.id),
+                            icon: const Icon(
+                              Icons.flag_outlined,
+                              size: 14,
+                              color: ColorConstants.textLight,
+                            ),
+                            label: const Text(
+                              'Report',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: ColorConstants.textBody,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
               ),
-            const SizedBox(height: 12),
-            Center(
-              child: OutlinedButton.icon(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => RateReviewScreen(
-                        clinicName: business.name,
-                        rating: business.rating.formatDisplay(),
-                      ),
-                    ),
-                  );
-                },
-                icon: const Icon(
-                  Icons.rate_review_outlined,
-                  color: ColorConstants.primaryBlue,
-                  size: 18,
-                ),
-                label: const Text(
-                  'Write a Review',
-                  style: TextStyle(
-                    color: ColorConstants.primaryBlue,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(
-                    color: ColorConstants.primaryBlue,
-                    width: 1.5,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(20),
-                  ),
+            const SizedBox(height: 8),
+            const Center(
+              child: Text(
+                'Reviews can be submitted after completing a visit or appointment.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: ColorConstants.textLight,
                 ),
               ),
             ),
           ],
         );
       },
+    );
+  }
+
+  Future<void> _showReportReviewDialog(
+    BuildContext context,
+    WidgetRef ref,
+    String reviewId,
+  ) async {
+    final resultMessage = await showDialog<String>(
+      context: context,
+      builder: (_) => _ReportReviewDialog(
+        reviewId: reviewId,
+        businessId: business.id,
+      ),
+    );
+    if (!context.mounted || resultMessage == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(resultMessage)),
+    );
+  }
+}
+
+class _ReportReviewDialog extends ConsumerStatefulWidget {
+  final String reviewId;
+  final String businessId;
+
+  const _ReportReviewDialog({
+    required this.reviewId,
+    required this.businessId,
+  });
+
+  @override
+  ConsumerState<_ReportReviewDialog> createState() =>
+      _ReportReviewDialogState();
+}
+
+class _ReportReviewDialogState extends ConsumerState<_ReportReviewDialog> {
+  final TextEditingController _reasonController = TextEditingController();
+  final TextEditingController _detailsController = TextEditingController();
+  String? _validationError;
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _reasonController.dispose();
+    _detailsController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final reason = _reasonController.text.trim();
+    if (reason.length < 3) {
+      setState(() => _validationError = 'Enter at least 3 characters.');
+      return;
+    }
+    setState(() {
+      _validationError = null;
+      _submitting = true;
+    });
+    final result = await ref
+        .read(reviewMutationControllerProvider.notifier)
+        .reportReview(
+          reviewId: widget.reviewId,
+          businessId: widget.businessId,
+          reason: reason,
+          details: _detailsController.text,
+        );
+    if (!mounted) return;
+    final msg = result != null
+        ? 'Review reported. Thank you.'
+        : (ref.read(reviewMutationControllerProvider).errorMessage ??
+            'Unable to report review.');
+    Navigator.of(context).pop(msg);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Report Review'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TextField(
+            controller: _reasonController,
+            maxLength: 120,
+            decoration: InputDecoration(
+              labelText: 'Reason (min 3 chars)',
+              errorText: _validationError,
+            ),
+          ),
+          TextField(
+            controller: _detailsController,
+            maxLines: 3,
+            maxLength: 1000,
+            decoration: const InputDecoration(
+              labelText: 'Additional details (optional)',
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: _submitting ? null : () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: _submitting ? null : _submit,
+          child: Text(_submitting ? 'Reporting...' : 'Report'),
+        ),
+      ],
     );
   }
 }

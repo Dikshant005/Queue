@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import '../../constant/color_constants.dart';
 import '../../constant/text_constants.dart';
+import '../../data/models/support_models.dart';
 import '../create_support_ticket_screen/create_support_ticket_screen.dart';
+import '../support_tickets_screen/support_tickets_screen.dart';
 
 class HelpSupportScreen extends StatelessWidget {
   const HelpSupportScreen({super.key});
@@ -51,12 +53,8 @@ class HelpSupportScreen extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               const SizedBox(height: 12),
-
-              // Hero Illustration: Customer Support Representative with Headset
               _buildSupportIllustration(),
               const SizedBox(height: 18),
-
-              // Headline: "How can we help you?"
               const Text(
                 TextConstants.howCanWeHelp,
                 style: TextStyle(
@@ -68,8 +66,6 @@ class HelpSupportScreen extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 6),
-
-              // Subtitle
               const Text(
                 TextConstants.howCanWeHelpSub,
                 style: TextStyle(
@@ -80,8 +76,20 @@ class HelpSupportScreen extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 28),
-
-              // Menu Items List
+              _buildSupportOption(
+                context,
+                icon: Icons.confirmation_number_outlined,
+                title: 'My Support Tickets',
+                subtitle: 'View open tickets and replies',
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => const SupportTicketsScreen(),
+                    ),
+                  );
+                },
+              ),
+              const SizedBox(height: 12),
               _buildSupportOption(
                 context,
                 icon: Icons.help_outline_rounded,
@@ -100,7 +108,9 @@ class HelpSupportScreen extends StatelessWidget {
                 onTap: () {
                   Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => const CreateSupportTicketScreen(),
+                      builder: (_) => const CreateSupportTicketScreen(
+                        defaultCategory: SupportCategory.generalInquiry,
+                      ),
                     ),
                   );
                 },
@@ -115,7 +125,7 @@ class HelpSupportScreen extends StatelessWidget {
                   Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => const CreateSupportTicketScreen(
-                        defaultCategory: 'Report a Problem',
+                        defaultCategory: SupportCategory.other,
                       ),
                     ),
                   );
@@ -131,10 +141,7 @@ class HelpSupportScreen extends StatelessWidget {
                   _showFeatureToast(context, TextConstants.privacyPolicyTitle);
                 },
               ),
-
               const SizedBox(height: 36),
-
-              // "Create Support Ticket" Capsule Button
               SizedBox(
                 width: double.infinity,
                 height: 54,
@@ -171,67 +178,12 @@ class HelpSupportScreen extends StatelessWidget {
     );
   }
 
-  static void _showFeatureToast(BuildContext context, String title) {
+  void _showFeatureToast(BuildContext context, String feature) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('$title details coming soon!'),
+        content: Text('$feature coming soon!'),
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 1),
-      ),
-    );
-  }
-
-  Widget _buildSupportIllustration() {
-    return SizedBox(
-      width: 140,
-      height: 120,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          // Background circle
-          Container(
-            width: 110,
-            height: 110,
-            decoration: const BoxDecoration(
-              color: Color(0xFFEFF6FF),
-              shape: BoxShape.circle,
-            ),
-          ),
-          // Agent with headset
-          Container(
-            width: 76,
-            height: 76,
-            decoration: const BoxDecoration(
-              color: ColorConstants.primaryBlue,
-              shape: BoxShape.circle,
-            ),
-            child: const Center(
-              child: Icon(
-                Icons.support_agent_rounded,
-                color: Colors.white,
-                size: 46,
-              ),
-            ),
-          ),
-          // Speech bubble icon on top right
-          Positioned(
-            top: 10,
-            right: 14,
-            child: Container(
-              width: 28,
-              height: 28,
-              decoration: BoxDecoration(
-                color: const Color(0xFF3B82F6),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Icon(
-                Icons.chat_bubble_rounded,
-                color: Colors.white,
-                size: 16,
-              ),
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -262,69 +214,115 @@ class HelpSupportScreen extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         borderRadius: BorderRadius.circular(16),
-        child: InkWell(
+        child: ListTile(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            child: Row(
-              children: [
-                // Leading Icon Container
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFEFF6FF),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Center(
-                    child: Icon(
-                      icon,
-                      color: ColorConstants.primaryBlue,
-                      size: 22,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-
-                // Title & Subtitle
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: ColorConstants.textHeadline,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                          color: Color(0xFF64748B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                // Trailing Chevron
-                const Icon(
-                  Icons.chevron_right_rounded,
-                  color: Color(0xFFCBD5E1),
-                  size: 22,
-                ),
-              ],
+          contentPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          leading: Container(
+            width: 44,
+            height: 44,
+            decoration: const BoxDecoration(
+              color: Color(0xFFEFF6FF),
+              shape: BoxShape.circle,
             ),
+            child: Icon(
+              icon,
+              color: ColorConstants.primaryBlue,
+              size: 22,
+            ),
+          ),
+          title: Text(
+            title,
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: ColorConstants.textHeadline,
+            ),
+          ),
+          subtitle: Text(
+            subtitle,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: Color(0xFF94A3B8),
+            ),
+          ),
+          trailing: const Icon(
+            Icons.chevron_right_rounded,
+            color: Color(0xFFCBD5E1),
+            size: 24,
           ),
         ),
       ),
     );
   }
-}
 
+  Widget _buildSupportIllustration() {
+    return SizedBox(
+      width: 130,
+      height: 120,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            width: 110,
+            height: 110,
+            decoration: const BoxDecoration(
+              color: Color(0xFFEFF6FF),
+              shape: BoxShape.circle,
+            ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFBFDBFE),
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: ColorConstants.primaryBlue,
+                    width: 2,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.face_rounded,
+                  color: ColorConstants.primaryBlue,
+                  size: 28,
+                ),
+              ),
+              Container(
+                width: 56,
+                height: 28,
+                decoration: const BoxDecoration(
+                  color: ColorConstants.primaryBlue,
+                  borderRadius: BorderRadius.vertical(
+                    top: Radius.circular(24),
+                    bottom: Radius.circular(10),
+                  ),
+                ),
+                child: const Center(
+                  child: Icon(
+                    Icons.headset_mic_rounded,
+                    color: Colors.white,
+                    size: 16,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const Positioned(
+            top: 22,
+            right: 20,
+            child: Icon(
+              Icons.support_agent_rounded,
+              color: ColorConstants.primaryBlue,
+              size: 22,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
