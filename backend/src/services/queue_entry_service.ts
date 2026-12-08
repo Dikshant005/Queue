@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import { isBusinessPubliclyVisible } from "./business_visibility.js";
 import type { SubmitQueueEntryBody } from "../validators/queue_entry_validator.js";
 
 const submissionSelect = {
@@ -196,7 +197,7 @@ export const submitCustomerQueueEntry = async (
           id: true,
           businessId: true,
           isActive: true,
-          business: { select: { status: true } },
+          business: { select: { status: true, verificationStatus: true } },
           queueConfiguration: {
             select: {
               operatingModel: true,
@@ -206,7 +207,7 @@ export const submitCustomerQueueEntry = async (
           },
         },
       });
-      if (!branch || !branch.isActive || branch.business.status !== "active") {
+      if (!branch || !branch.isActive || !isBusinessPubliclyVisible(branch.business)) {
         return { status: "BRANCH_NOT_FOUND" };
       }
 

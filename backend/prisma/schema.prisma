@@ -125,6 +125,21 @@ enum ReviewEventAction {
   MODERATION_UPDATED
 }
 
+enum BusinessVerificationStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+enum StaffInvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
 model Category {
   id                 String             @id @default(uuid()) @db.Uuid
   name               String             @unique
@@ -135,21 +150,34 @@ model Category {
 }
 
 model Business {
-  id                 String              @id @default(uuid()) @db.Uuid
-  name               String
-  description        String?
-  logo               String?
-  status             String              @default("active")
-  createdAt          DateTime            @default(now()) @map("created_at")
-  businessCategories BusinessCategory[]
-  branches           Branch[]
-  services           Service[]
-  businessMembers    BusinessMember[]
-  favorites          Favorite[]
-  ownerships         BusinessOwnership[]
-  notifications      Notification[]
-  supportTickets     SupportTicket[]
+  id                         String                     @id @default(uuid()) @db.Uuid
+  name                       String
+  description                String?
+  logo                       String?
+  status                     String                     @default("active")
+  verificationStatus         BusinessVerificationStatus? @map("verification_status")
+  submittedForReviewAt       DateTime?                  @map("submitted_for_review_at")
+  reviewedAt                 DateTime?                  @map("reviewed_at")
+  rejectionReason            String?                    @map("rejection_reason")
+  suspensionReason           String?                    @map("suspension_reason")
+  createdByUserId            String?                    @map("created_by_user_id") @db.Uuid
+  registrationIdempotencyKey String?                    @map("registration_idempotency_key")
+  registrationFingerprint    String?                    @map("registration_fingerprint")
+  createdAt                  DateTime                   @default(now()) @map("created_at")
+  updatedAt                  DateTime                   @default(now()) @updatedAt @map("updated_at")
+  createdByUser              User?                      @relation("BusinessCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  businessCategories         BusinessCategory[]
+  branches                   Branch[]
+  services                   Service[]
+  businessMembers            BusinessMember[]
+  favorites                  Favorite[]
+  ownerships                 BusinessOwnership[]
+  notifications              Notification[]
+  supportTickets             SupportTicket[]
+  staffInvitations           BranchStaffInvitation[]
+  managementEvents           BusinessManagementEvent[]
 
+  @@index([status, verificationStatus])
   @@map("businesses")
 }
 
@@ -164,33 +192,38 @@ model BusinessCategory {
 }
 
 model Branch {
-  id                 String                    @id @default(uuid()) @db.Uuid
-  businessId         String                    @map("business_id") @db.Uuid
-  name               String
-  address            String
-  city               String?
-  latitude           Decimal                   @db.Decimal(10, 7)
-  longitude          Decimal                   @db.Decimal(10, 7)
-  phone              String?
-  isActive           Boolean                   @default(true) @map("is_active")
-  business           Business                  @relation(fields: [businessId], references: [id], onDelete: Cascade)
-  branchServices     BranchService[]
-  branchStaff        BranchStaff[]
-  appointments       Appointment[]
-  reviews            Review[]
-  queueConfiguration       QueueBranchConfiguration?
-  appointmentConfiguration BranchAppointmentConfiguration?
-  operatingHours           BranchOperatingHours[]
-  closures                 BranchClosure[]
-  queueLanes               QueueLane[]
-  queueSessions            QueueSession[]
+  id                             String                          @id @default(uuid()) @db.Uuid
+  businessId                     String                          @map("business_id") @db.Uuid
+  name                           String
+  address                        String
+  city                           String?
+  latitude                       Decimal                         @db.Decimal(10, 7)
+  longitude                      Decimal                         @db.Decimal(10, 7)
+  phone                          String?
+  isActive                       Boolean                         @default(true) @map("is_active")
+  createdAt                      DateTime                        @default(now()) @map("created_at")
+  updatedAt                      DateTime                        @default(now()) @updatedAt @map("updated_at")
+  business                       Business                        @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branchServices                 BranchService[]
+  branchStaff                    BranchStaff[]
+  appointments                   Appointment[]
+  reviews                        Review[]
+  queueConfiguration             QueueBranchConfiguration?
+  appointmentConfiguration       BranchAppointmentConfiguration?
+  operatingHours                 BranchOperatingHours[]
+  closures                       BranchClosure[]
+  queueLanes                     QueueLane[]
+  queueSessions                  QueueSession[]
   queueEntries                   QueueEntry[]
   queueConfigurationEvents       QueueConfigurationEvent[]
   appointmentConfigurationEvents AppointmentConfigurationEvent[]
   notifications                  Notification[]
   supportTickets                 SupportTicket[]
+  staffInvitations               BranchStaffInvitation[]
+  managementEvents               BusinessManagementEvent[]
 
   @@index([latitude, longitude])
+  @@index([businessId, isActive])
   @@map("branches")
 }
 
@@ -199,11 +232,14 @@ model Service {
   businessId     String          @map("business_id") @db.Uuid
   name           String
   description    String?
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at")
   business       Business        @relation(fields: [businessId], references: [id], onDelete: Cascade)
   branchServices BranchService[]
   favorites      Favorite[]
   reviews        Review[]
 
+  @@index([businessId, name])
   @@map("services")
 }
 
@@ -264,6 +300,12 @@ model User {
   appointmentConfigEventsAsUser  AppointmentConfigurationEvent[] @relation("AppointmentConfigEventUserActor")
   appointmentEvents              AppointmentEvent[]              @relation("AppointmentEventUserActor")
   notificationPreference         NotificationPreference?
+  createdBusinesses              Business[]                      @relation("BusinessCreator")
+  createdStaffInvitations        BranchStaffInvitation[]         @relation("StaffInvitationCreator")
+  invitedStaffInvitations        BranchStaffInvitation[]         @relation("StaffInvitationInvitedUser")
+  acceptedStaffInvitations       BranchStaffInvitation[]         @relation("StaffInvitationAcceptedUser")
+  businessMgmtEventsAsActor      BusinessManagementEvent[]       @relation("BusinessMgmtEventUserActor")
+  businessMgmtEventsAsTarget     BusinessManagementEvent[]       @relation("BusinessMgmtEventTargetUser")
 
   @@map("users")
 }
@@ -307,6 +349,7 @@ model BranchStaff {
   appointmentConfigEvents    AppointmentConfigurationEvent[] @relation("AppointmentConfigEventStaffActor")
   reviewResponses            Review[]                        @relation("ReviewResponseStaff")
   reviewEvents               ReviewEvent[]                   @relation("ReviewEventStaffActor")
+  businessManagementEvents   BusinessManagementEvent[]       @relation("BusinessMgmtEventStaffActor")
 
   @@unique([branchId, memberId])
   @@map("branch_staff")
@@ -1126,4 +1169,59 @@ model AuthSession {
   @@index([userId])
   @@index([expiresAt])
   @@map("auth_sessions")
+}
+
+model BranchStaffInvitation {
+  id                  String                @id @default(uuid()) @db.Uuid
+  businessId          String                @map("business_id") @db.Uuid
+  branchId            String                @map("branch_id") @db.Uuid
+  invitedPhone        String                @map("invited_phone")
+  invitedUserId       String?               @map("invited_user_id") @db.Uuid
+  businessRole        String                @default("staff") @map("business_role")
+  roles               QueueStaffRole[]      @default([])
+  permissionOverrides Json?                 @map("permission_overrides") @db.JsonB
+  tokenHash           String                @unique @map("token_hash")
+  status              StaffInvitationStatus @default(PENDING)
+  expiresAt           DateTime              @map("expires_at")
+  acceptedAt          DateTime?             @map("accepted_at")
+  acceptedByUserId    String?               @map("accepted_by_user_id") @db.Uuid
+  revokedAt           DateTime?             @map("revoked_at")
+  createdByUserId     String                @map("created_by_user_id") @db.Uuid
+  createdAt           DateTime              @default(now()) @map("created_at")
+  updatedAt           DateTime              @default(now()) @updatedAt @map("updated_at")
+  business            Business              @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branch              Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  invitedUser         User?                 @relation("StaffInvitationInvitedUser", fields: [invitedUserId], references: [id], onDelete: SetNull)
+  acceptedByUser      User?                 @relation("StaffInvitationAcceptedUser", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  createdByUser       User                  @relation("StaffInvitationCreator", fields: [createdByUserId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, status, createdAt])
+  @@index([invitedPhone, status])
+  @@map("branch_staff_invitations")
+}
+
+model BusinessManagementEvent {
+  id            String              @id @default(uuid()) @db.Uuid
+  businessId    String              @map("business_id") @db.Uuid
+  branchId      String?             @map("branch_id") @db.Uuid
+  entityType    String              @map("entity_type")
+  entityId      String              @map("entity_id") @db.Uuid
+  action        String
+  actorType     QueueAuditActorType @map("actor_type")
+  actorUserId   String?             @map("actor_user_id") @db.Uuid
+  actorStaffId  String?             @map("actor_staff_id") @db.Uuid
+  targetUserId  String?             @map("target_user_id") @db.Uuid
+  reason        String?
+  previousState Json?               @map("previous_state") @db.JsonB
+  newState      Json?               @map("new_state") @db.JsonB
+  createdAt     DateTime            @default(now()) @map("created_at")
+  business      Business            @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  branch        Branch?             @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  actorUser     User?               @relation("BusinessMgmtEventUserActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  actorStaff    BranchStaff?        @relation("BusinessMgmtEventStaffActor", fields: [actorStaffId], references: [id], onDelete: SetNull)
+  targetUser    User?               @relation("BusinessMgmtEventTargetUser", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([businessId, createdAt])
+  @@index([branchId, createdAt])
+  @@map("business_management_events")
 }

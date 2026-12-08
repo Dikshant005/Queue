@@ -1,5 +1,6 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import { PUBLIC_BUSINESS_WHERE } from "./business_visibility.js";
 import {
   PUBLIC_REVIEW_WHERE,
   getBranchRatingSummaries,
@@ -160,7 +161,7 @@ export const searchBusinessesAndServices = async (query: SearchQuery) => {
     : {};
 
   const businessWhere: Prisma.BusinessWhereInput = {
-    status: "active",
+    ...PUBLIC_BUSINESS_WHERE,
     name: { contains: query.q, mode: "insensitive" },
     branches: { some: activeBranchWhere },
     ...categoryRelationFilter,
@@ -262,7 +263,7 @@ export const searchBusinessesAndServices = async (query: SearchQuery) => {
         name: { contains: query.q, mode: "insensitive" },
         business: {
           is: {
-            status: "active",
+            ...PUBLIC_BUSINESS_WHERE,
             ...categoryRelationFilter,
           },
         },
@@ -271,7 +272,7 @@ export const searchBusinessesAndServices = async (query: SearchQuery) => {
     branch: {
       is: {
         isActive: true,
-        business: { is: { status: "active" } },
+        business: { is: PUBLIC_BUSINESS_WHERE },
         ...(boundingBox ? { AND: [boundingBox] } : {}),
       },
     },
@@ -384,7 +385,7 @@ export const listBusinessesByCategory = async (
   if (!category) return null;
 
   const where: Prisma.BusinessWhereInput = {
-    status: "active",
+    ...PUBLIC_BUSINESS_WHERE,
     businessCategories: { some: { categoryId } },
     branches: { some: { isActive: true } },
   };
@@ -469,7 +470,7 @@ const mapBranch = (branch: {
 
 export const getBusinessDetails = async (businessId: string) => {
   const business = await prisma.business.findFirst({
-    where: { id: businessId, status: "active" },
+    where: { id: businessId, ...PUBLIC_BUSINESS_WHERE },
     select: {
       id: true,
       name: true,
@@ -517,7 +518,7 @@ export const listBusinessBranches = async (
   pagination: PaginationQuery,
 ) => {
   const business = await prisma.business.findFirst({
-    where: { id: businessId, status: "active" },
+    where: { id: businessId, ...PUBLIC_BUSINESS_WHERE },
     select: { id: true, name: true },
   });
   if (!business) return null;
@@ -553,7 +554,7 @@ export const getBranchDetails = async (branchId: string) => {
     where: {
       id: branchId,
       isActive: true,
-      business: { is: { status: "active" } },
+      business: { is: PUBLIC_BUSINESS_WHERE },
     },
     select: {
       id: true,
@@ -614,7 +615,7 @@ export const listBranchServices = async (
     where: {
       id: branchId,
       isActive: true,
-      business: { is: { status: "active" } },
+      business: { is: PUBLIC_BUSINESS_WHERE },
     },
     select: { id: true, businessId: true },
   });
@@ -660,7 +661,7 @@ export const listBusinessReviews = async (
   pagination: PaginationQuery,
 ) => {
   const business = await prisma.business.findFirst({
-    where: { id: businessId, status: "active" },
+    where: { id: businessId, ...PUBLIC_BUSINESS_WHERE },
     select: { id: true },
   });
   if (!business) return null;

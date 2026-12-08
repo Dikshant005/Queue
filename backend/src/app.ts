@@ -7,6 +7,7 @@ import { prisma } from "./lib/prisma.js";
 import { apiErrorMiddleware } from "./middleware/api_error_middleware.js";
 import { appointmentStaffRoutes } from "./routes/appointment_staff_routes.js";
 import { authRoutes } from "./routes/auth_routes.js";
+import { businessManagementRoutes } from "./routes/business_management_routes.js";
 import { customerActivityRoutes } from "./routes/customer_activity_routes.js";
 import { customerAppointmentRoutes } from "./routes/customer_appointment_routes.js";
 import { customerHomeRoutes } from "./routes/customer_home_routes.js";
@@ -38,6 +39,7 @@ app.use("/api/v1", queueEntryRoutes);
 app.use("/api/v1", queueStaffRoutes);
 app.use("/api/v1", appointmentStaffRoutes);
 app.use("/api/v1", staffAppointmentRoutes);
+app.use("/api/v1", businessManagementRoutes);
 
 app.get("/", async (_req: Request, res: Response) => {
   try {

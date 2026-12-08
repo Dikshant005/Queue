@@ -1,5 +1,6 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import { isBusinessPubliclyVisible } from "./business_visibility.js";
 import { resolveValidBranchTimezone } from "./queue_lifecycle_helpers.js";
 
 export type AppointmentDbClient = Prisma.TransactionClient | typeof prisma;
@@ -196,7 +197,7 @@ export const loadBranchAppointmentContext = async (
       businessId: true,
       name: true,
       isActive: true,
-      business: { select: { status: true } },
+      business: { select: { status: true, verificationStatus: true } },
       appointmentConfiguration: {
         select: {
           acceptsAppointments: true,
@@ -212,7 +213,7 @@ export const loadBranchAppointmentContext = async (
     },
   });
 
-  if (!branch || !branch.isActive || branch.business.status !== "active") {
+  if (!branch || !branch.isActive || !isBusinessPubliclyVisible(branch.business)) {
     return { status: "BRANCH_NOT_FOUND" };
   }
 

@@ -1,4 +1,5 @@
 import { prisma } from "../lib/prisma.js";
+import { PUBLIC_BUSINESS_WHERE } from "./business_visibility.js";
 import { getPrimaryCustomerActiveQueueEntry } from "./customer_queue_query_service.js";
 import { getBranchRatingSummaries } from "./review_aggregation_service.js";
 import type {
@@ -35,7 +36,7 @@ export const listActiveCategories = async () => {
       businessCategories: {
         some: {
           business: {
-            status: "active",
+            ...PUBLIC_BUSINESS_WHERE,
             branches: { some: { isActive: true } },
           },
         },
@@ -67,6 +68,7 @@ export const listNearbyBusinesses = async (
       FROM "businesses" b
       JOIN "branches" br ON br."business_id" = b."id"
       WHERE b."status" = 'active'
+        AND (b."verification_status" IS NULL OR b."verification_status" = 'APPROVED')
         AND br."is_active" = TRUE
     ),
     eligible AS (
@@ -114,7 +116,7 @@ export const listNearbyBusinesses = async (
   const branchIds = rows.map((row) => row.branchId);
   const now = new Date();
   const businesses = await prisma.business.findMany({
-    where: { id: { in: businessIds }, status: "active" },
+    where: { id: { in: businessIds }, ...PUBLIC_BUSINESS_WHERE },
     select: {
       id: true,
       name: true,

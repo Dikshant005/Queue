@@ -1,5 +1,9 @@
 import type { Prisma } from "../../generated/prisma/client.js";
 import { prisma } from "../lib/prisma.js";
+import {
+  PUBLIC_BUSINESS_WHERE,
+  isBusinessPubliclyVisible,
+} from "./business_visibility.js";
 import type {
   AddFavoriteBody,
   CheckFavoriteQuery,
@@ -19,6 +23,7 @@ const favoriteSelect = {
       description: true,
       logo: true,
       status: true,
+      verificationStatus: true,
       branches: {
         where: { isActive: true },
         select: { id: true, name: true, address: true, city: true },
@@ -32,7 +37,13 @@ const favoriteSelect = {
       name: true,
       description: true,
       business: {
-        select: { id: true, name: true, logo: true, status: true },
+        select: {
+          id: true,
+          name: true,
+          logo: true,
+          status: true,
+          verificationStatus: true,
+        },
       },
       branchServices: {
         where: { isActive: true },
@@ -49,7 +60,7 @@ const favoriteSelect = {
               address: true,
               city: true,
               isActive: true,
-              business: { select: { status: true } },
+              business: { select: { status: true, verificationStatus: true } },
             },
           },
         },
@@ -67,7 +78,7 @@ const availableServiceBranches = (service: NonNullable<FavoriteRecord["service"]
     .filter(
       ({ branch }) =>
         branch.isActive &&
-        branch.business.status === "active" &&
+        isBusinessPubliclyVisible(branch.business) &&
         branch.businessId === service.businessId,
     )
     .map(({ branch, price, durationMinutes, queueEnabled, appointmentEnabled }) => ({
@@ -84,7 +95,7 @@ const availableServiceBranches = (service: NonNullable<FavoriteRecord["service"]
 const toFavoriteResponse = (favorite: FavoriteRecord) => {
   if (favorite.business) {
     if (
-      favorite.business.status !== "active" ||
+      !isBusinessPubliclyVisible(favorite.business) ||
       favorite.business.branches.length === 0
     ) {
       return null;
@@ -108,7 +119,7 @@ const toFavoriteResponse = (favorite: FavoriteRecord) => {
 
   if (favorite.service) {
     const branches = availableServiceBranches(favorite.service);
-    if (favorite.service.business.status !== "active" || branches.length === 0) {
+    if (!isBusinessPubliclyVisible(favorite.service.business) || branches.length === 0) {
       return null;
     }
 
@@ -154,7 +165,7 @@ export const createCustomerFavorite = async (
     business = await prisma.business.findFirst({
       where: {
         id: input.targetId,
-        status: "active",
+        ...PUBLIC_BUSINESS_WHERE,
         branches: { some: { isActive: true } },
       },
       select: favoriteSelect.business.select,
@@ -164,13 +175,13 @@ export const createCustomerFavorite = async (
     service = await prisma.service.findFirst({
       where: {
         id: input.targetId,
-        business: { is: { status: "active" } },
+        business: { is: PUBLIC_BUSINESS_WHERE },
       },
       select: favoriteSelect.service.select,
     });
     if (
       !service ||
-      service.business.status !== "active" ||
+      !isBusinessPubliclyVisible(service.business) ||
       availableServiceBranches(service).length === 0
     ) {
       return { error: "target_not_found" as const };
