@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppProviders } from '@/app/providers/AppProviders'
 import { AppRoutes } from '@/app/router/AppRouter'
 import { authApi } from '@/features/auth/api/authApi'
+import { accessContextApi } from '@/features/workspace/api/accessContextApi'
 import { businessApi } from '@/features/workspace/api/businessApi'
 import { ApiError } from '@/lib/api/errors'
 import { tokenStore } from '@/lib/api/tokenStore'
@@ -26,6 +27,17 @@ function renderWithRouter(initialEntries: string[] = ['/login']) {
 
 describe('Authentication UI & Session Lifecycle', () => {
   beforeEach(() => {
+    vi.spyOn(accessContextApi, 'getAccessContext').mockResolvedValue({
+      user: {
+        id: 'user-1',
+        fullName: 'Aarav Sharma',
+        phone: '9876543210',
+        status: 'active',
+      },
+      platformAdmin: null,
+      ownedBusinesses: [],
+      staffMemberships: [],
+    })
     vi.spyOn(businessApi, 'listOwnedBusinesses').mockResolvedValue({
       items: [],
       pagination: { page: 1, limit: 20, total: 0, totalPages: 0, hasNext: false },

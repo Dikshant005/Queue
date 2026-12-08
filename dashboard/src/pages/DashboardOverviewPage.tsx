@@ -5,13 +5,16 @@ import {
   Building2,
   CheckCircle2,
   Circle,
+  GitBranch,
   KeyRound,
   RefreshCw,
+  ShieldCheck,
 } from 'lucide-react'
 import { Badge } from '@/components/common/Badge'
 import { Button } from '@/components/common/Button'
 import { EmptyState } from '@/components/common/EmptyState'
 import { useAuth } from '@/features/auth/hooks/useAuth'
+import { type WorkspaceOption } from '@/features/workspace/context/workspaceContextValue'
 import { useWorkspace } from '@/features/workspace/hooks/useWorkspace'
 import type { BusinessVerificationStatus, OwnerBusiness } from '@/types/business'
 
@@ -32,12 +35,7 @@ function getVerificationBadgeTone(
   }
 }
 
-interface ReadinessRowProps {
-  label: string
-  complete: boolean
-}
-
-function ReadinessRow({ label, complete }: ReadinessRowProps) {
+function ReadinessRow({ label, complete }: { label: string; complete: boolean }) {
   return (
     <div className="flex items-center justify-between border-b border-[#E5E7EB] py-2.5 last:border-b-0">
       <div className="flex items-center gap-2.5">
@@ -55,7 +53,13 @@ function ReadinessRow({ label, complete }: ReadinessRowProps) {
   )
 }
 
-function ActiveBusinessSummary({ business }: { business: OwnerBusiness }) {
+function ActiveBusinessSummary({
+  business,
+  effectivePermissionCount,
+}: {
+  business: OwnerBusiness
+  effectivePermissionCount: number
+}) {
   const completion = business.profileCompletion
 
   return (
@@ -93,6 +97,7 @@ function ActiveBusinessSummary({ business }: { business: OwnerBusiness }) {
               <h2 className="text-base font-semibold text-[#0A0A0B]">
                 {business.name}
               </h2>
+              <Badge tone="info">BUSINESS_OWNER</Badge>
               <Badge tone={getVerificationBadgeTone(business.verificationStatus)}>
                 {business.verificationStatus}
               </Badge>
@@ -148,10 +153,10 @@ function ActiveBusinessSummary({ business }: { business: OwnerBusiness }) {
           </div>
           <div className="px-5 py-3.5">
             <dt className="text-[11px] font-medium uppercase tracking-wide text-[#6B7280]">
-              Profile readiness
+              Granted permissions
             </dt>
-            <dd className="mt-1 text-sm font-semibold text-[#0A0A0B]">
-              {completion.isComplete ? 'Complete' : 'Incomplete'}
+            <dd className="mt-1 text-sm font-semibold text-[#0A0A0B] tabular-nums">
+              {effectivePermissionCount}
             </dd>
           </div>
         </dl>
@@ -197,11 +202,72 @@ function ActiveBusinessSummary({ business }: { business: OwnerBusiness }) {
   )
 }
 
+function ActiveStaffBranchSummary({
+  workspace,
+}: {
+  workspace: Extract<WorkspaceOption, { kind: 'STAFF' }>
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="rounded-lg border border-[#E5E7EB] bg-white">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5E7EB] px-5 py-4">
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-base font-semibold text-[#0A0A0B]">
+                {workspace.businessName}
+              </h2>
+              <Badge tone={getVerificationBadgeTone(workspace.verificationStatus)}>
+                {workspace.verificationStatus}
+              </Badge>
+              <Badge
+                tone={workspace.operationalStatus === 'active' ? 'info' : 'neutral'}
+              >
+                {workspace.operationalStatus}
+              </Badge>
+            </div>
+            <div className="mt-1 flex items-center gap-1.5 text-xs text-[#6B7280]">
+              <GitBranch className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>
+                Branch: <strong className="font-medium text-[#0A0A0B]">{workspace.branchName}</strong>
+                {workspace.branchCity ? ` · ${workspace.branchCity}` : ''}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {workspace.roles.map((role) => (
+              <Badge key={role} tone="info">
+                {role}
+              </Badge>
+            ))}
+          </div>
+        </div>
+
+        <div className="px-5 py-4">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-[#6B7280]">
+            Effective branch permissions ({workspace.effectivePermissions.length})
+          </p>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {workspace.effectivePermissions.map((permission) => (
+              <Badge key={permission} tone="neutral">
+                {permission}
+              </Badge>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function DashboardOverviewPage() {
   const { user } = useAuth()
   const {
-    businesses,
+    workspaces,
+    activeWorkspace,
     activeBusiness,
+    isSuperAdmin,
+    platformAdmin,
     isLoading,
     isError,
     errorMessage,
@@ -216,7 +282,7 @@ export function DashboardOverviewPage() {
             Welcome, {user?.fullName ?? 'Operator'}
           </h2>
           <p className="mt-0.5 text-xs text-[#6B7280]">
-            Workspace foundation and authenticated business context.
+            Workspace context, active branch scope, and backend-resolved permissions.
           </p>
         </div>
         <Button
@@ -228,6 +294,23 @@ export function DashboardOverviewPage() {
           Refresh workspace
         </Button>
       </div>
+
+      {isSuperAdmin && platformAdmin && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3">
+          <div className="flex items-center gap-2.5 text-xs text-[#0A0A0B]">
+            <ShieldCheck className="h-4 w-4 text-[#2563EB] shrink-0" aria-hidden="true" />
+            <span>
+              Active <strong>{platformAdmin.role}</strong> identity enabled independently of business memberships.
+            </span>
+          </div>
+          <Link
+            to="/admin"
+            className="text-xs font-medium text-[#1D4ED8] hover:underline"
+          >
+            Open Platform Admin context
+          </Link>
+        </div>
+      )}
 
       {isLoading ? (
         <div
@@ -246,40 +329,45 @@ export function DashboardOverviewPage() {
         >
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{errorMessage ?? 'Unable to load owned businesses.'}</span>
+            <span>{errorMessage ?? 'Unable to load workspace access context.'}</span>
           </div>
           <Button variant="secondary" size="sm" onClick={refetchBusinesses}>
             Retry
           </Button>
         </div>
-      ) : activeBusiness ? (
-        <ActiveBusinessSummary business={activeBusiness} />
-      ) : (
-        <div className="space-y-4">
-          <EmptyState
-            icon={Building2}
-            title="No owned businesses on this account"
-            description="Your session is authenticated, and GET /api/v1/business/businesses returned 0 owned businesses. If you operate as branch staff or a platform administrator, note that the current backend does not expose a staff-membership or admin-status discovery endpoint."
-            action={
-              <Link
-                to="/access"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#D1D5DB] bg-white px-3 text-xs font-medium text-[#0A0A0B] hover:bg-[#F7F8FA]"
-              >
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Inspect session &amp; access</span>
-              </Link>
-            }
-          />
-        </div>
+      ) : activeWorkspace?.kind === 'OWNER' && activeBusiness ? (
+        <ActiveBusinessSummary
+          business={activeBusiness}
+          effectivePermissionCount={activeWorkspace.effectivePermissions.length}
+        />
+      ) : activeWorkspace?.kind === 'STAFF' ? (
+        <ActiveStaffBranchSummary workspace={activeWorkspace} />
+      ) : isSuperAdmin ? null : (
+        <EmptyState
+          icon={Building2}
+          title="No business or branch memberships on this account"
+          description="Your session is authenticated, and GET /api/v1/auth/access-context returned no owned businesses, active branch staff memberships, or platform administrator access."
+          action={
+            <Link
+              to="/access"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[#D1D5DB] bg-white px-3 text-xs font-medium text-[#0A0A0B] hover:bg-[#F7F8FA]"
+            >
+              <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Inspect session &amp; access</span>
+            </Link>
+          }
+        />
       )}
 
-      {businesses.length > 1 && (
+      {workspaces.length > 1 && activeWorkspace && (
         <p className="text-xs text-[#6B7280]">
-          Showing active context for <span className="font-medium text-[#0A0A0B]">{activeBusiness?.name}</span>. Use the top bar switcher or{' '}
-          <Link to="/businesses" className="font-medium text-[#2563EB] hover:underline">
-            Businesses
-          </Link>{' '}
-          to switch context across {businesses.length} owned businesses.
+          Active workspace:{' '}
+          <span className="font-medium text-[#0A0A0B]">
+            {activeWorkspace.kind === 'OWNER'
+              ? `${activeWorkspace.businessName} (Owner)`
+              : `${activeWorkspace.businessName} · ${activeWorkspace.branchName}`}
+          </span>
+          . Switch between {workspaces.length} available workspaces using the top bar selector.
         </p>
       )}
     </div>

@@ -40,9 +40,30 @@ export interface LogoutResponse {
   status: 'SESSION_REVOKED' | 'SESSION_ALREADY_INVALID'
 }
 
-export type DashboardRole =
-  | 'BUSINESS_OWNER'
+export type QueueStaffRole =
   | 'BRANCH_MANAGER'
   | 'QUEUE_OPERATOR'
   | 'SERVICE_STAFF'
-  | 'SUPER_ADMIN'
+
+export type QueuePermission =
+  | 'MANAGE_SESSIONS'
+  | 'MANAGE_LANES'
+  | 'MANAGE_CAPACITY'
+  | 'REVIEW_REQUESTS'
+  | 'APPROVE_REQUESTS'
+  | 'DECLINE_REQUESTS'
+  | 'CALL_TOKENS'
+  | 'ISSUE_TOKENS'
+  | 'SKIP_TOKENS'
+  | 'CONFIRM_PRESENCE'
+  | 'ASSIGN_STAFF'
+  | 'REASSIGN_STAFF'
+  | 'EXECUTE_SERVICE'
+  | 'CANCEL_ENTRIES'
+  | 'CHECK_IN_APPOINTMENTS'
+  | 'MANAGE_APPOINTMENTS'
+  | 'MANAGE_REVIEWS'
+
+export type PlatformAdminRole = 'SUPER_ADMIN'
+
+export type DashboardRole = 'BUSINESS_OWNER' | QueueStaffRole | PlatformAdminRole

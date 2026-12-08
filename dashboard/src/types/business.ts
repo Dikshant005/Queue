@@ -1,3 +1,9 @@
+import type {
+  PlatformAdminRole,
+  QueuePermission,
+  QueueStaffRole,
+} from '@/types/auth'
+
 export type BusinessVerificationStatus =
   | 'DRAFT'
   | 'PENDING_REVIEW'
@@ -56,4 +62,54 @@ export interface PaginationMeta {
 export interface PaginatedResponse<T> {
   items: T[]
   pagination: PaginationMeta
+}
+
+export interface OwnedBusinessBranchAccess {
+  branchId: string
+  name: string
+  city: string | null
+  isActive: boolean
+}
+
+export interface OwnedBusinessAccessSummary {
+  businessId: string
+  name: string
+  operationalStatus: string
+  verificationStatus: BusinessVerificationStatus
+  isVerified: boolean
+  isPubliclyDiscoverable: boolean
+  branches: OwnedBusinessBranchAccess[]
+  effectivePermissions: QueuePermission[]
+}
+
+export interface StaffMembershipAccessSummary {
+  branchStaffId: string
+  businessId: string
+  businessName: string
+  businessOperationalStatus: string
+  businessVerificationStatus: BusinessVerificationStatus
+  branchId: string
+  branchName: string
+  branchCity: string | null
+  branchIsActive: boolean
+  businessRole: string
+  roles: QueueStaffRole[]
+  effectivePermissions: QueuePermission[]
+}
+
+export interface PlatformAdminIdentity {
+  id: string
+  role: PlatformAdminRole
+}
+
+export interface UserAccessContext {
+  user: {
+    id: string
+    fullName: string
+    phone: string
+    status: string
+  }
+  platformAdmin: PlatformAdminIdentity | null
+  ownedBusinesses: OwnedBusinessAccessSummary[]
+  staffMemberships: StaffMembershipAccessSummary[]
 }

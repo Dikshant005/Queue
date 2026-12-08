@@ -10,6 +10,7 @@ import { BusinessesPage } from '@/pages/BusinessesPage'
 import { DashboardOverviewPage } from '@/pages/DashboardOverviewPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
+import { PlatformAdminPage } from '@/pages/PlatformAdminPage'
 import { UnauthorizedPage } from '@/pages/UnauthorizedPage'
 
 export function AppRoutes() {
@@ -28,6 +29,14 @@ export function AppRoutes() {
             element={
               <RoleGuard allowedRoles={['BUSINESS_OWNER']}>
                 <BusinessesPage />
+              </RoleGuard>
+            }
+          />
+          <Route
+            path="/admin"
+            element={
+              <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+                <PlatformAdminPage />
               </RoleGuard>
             }
           />

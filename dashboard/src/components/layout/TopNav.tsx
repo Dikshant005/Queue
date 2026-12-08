@@ -1,10 +1,10 @@
 import { useNavigate } from 'react-router-dom'
-import { Building2, LogOut, Menu } from 'lucide-react'
+import { Building2, GitBranch, LogOut, Menu, ShieldCheck } from 'lucide-react'
 import { Badge } from '@/components/common/Badge'
 import { Button } from '@/components/common/Button'
-import { useToast } from '@/hooks/useToast'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { useWorkspace } from '@/features/workspace/hooks/useWorkspace'
+import { useToast } from '@/hooks/useToast'
 import type { BusinessVerificationStatus } from '@/types/business'
 
 export interface TopNavProps {
@@ -33,7 +33,14 @@ export function TopNav({ pageTitle, onOpenMobileMenu }: TopNavProps) {
   const navigate = useNavigate()
   const { showToast } = useToast()
   const { user, logout, isLoggingOut } = useAuth()
-  const { businesses, activeBusiness, selectBusiness } = useWorkspace()
+  const {
+    workspaces,
+    activeWorkspace,
+    activeBranchId,
+    isSuperAdmin,
+    selectWorkspace,
+    selectBranch,
+  } = useWorkspace()
 
   const handleLogout = async () => {
     const result = await logout()
@@ -46,6 +53,9 @@ export function TopNav({ pageTitle, onOpenMobileMenu }: TopNavProps) {
     }
     navigate('/login', { replace: true })
   }
+
+  const ownerBranches =
+    activeWorkspace?.kind === 'OWNER' ? activeWorkspace.branches : []
 
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-[#E5E7EB] bg-white px-4 sm:px-6">
@@ -64,43 +74,76 @@ export function TopNav({ pageTitle, onOpenMobileMenu }: TopNavProps) {
         </h1>
       </div>
 
-      <div className="flex items-center gap-3">
-        {businesses.length > 1 && activeBusiness ? (
+      <div className="flex items-center gap-2.5">
+        {isSuperAdmin && (
+          <Badge tone="info" className="hidden sm:inline-flex">
+            <ShieldCheck className="h-3 w-3" aria-hidden="true" />
+            <span>SUPER_ADMIN</span>
+          </Badge>
+        )}
+
+        {workspaces.length > 1 && activeWorkspace ? (
           <div className="hidden sm:flex items-center gap-2">
             <Building2 className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
-            <label htmlFor="active-business-select" className="sr-only">
-              Active business
+            <label htmlFor="active-workspace-select" className="sr-only">
+              Active workspace
             </label>
             <select
-              id="active-business-select"
-              value={activeBusiness.id}
-              onChange={(event) => selectBusiness(event.target.value)}
-              className="h-8 rounded-md border border-[#D1D5DB] bg-white px-2 text-xs font-medium text-[#0A0A0B] focus:border-[#2563EB] focus:outline-none"
+              id="active-workspace-select"
+              value={activeWorkspace.key}
+              onChange={(event) => selectWorkspace(event.target.value)}
+              className="h-8 max-w-[240px] rounded-md border border-[#D1D5DB] bg-white px-2 text-xs font-medium text-[#0A0A0B] focus:border-[#2563EB] focus:outline-none"
             >
-              {businesses.map((biz) => (
-                <option key={biz.id} value={biz.id}>
-                  {biz.name}
+              {workspaces.map((ws) => (
+                <option key={ws.key} value={ws.key}>
+                  {ws.kind === 'OWNER'
+                    ? `${ws.businessName} (Owner)`
+                    : `${ws.businessName} · ${ws.branchName} (${ws.roles.join(', ') || ws.businessRole})`}
                 </option>
               ))}
             </select>
-            <Badge tone={verificationTone(activeBusiness.verificationStatus)}>
-              {activeBusiness.verificationStatus}
+            <Badge tone={verificationTone(activeWorkspace.verificationStatus)}>
+              {activeWorkspace.verificationStatus}
             </Badge>
           </div>
-        ) : activeBusiness ? (
+        ) : activeWorkspace ? (
           <div className="hidden sm:flex items-center gap-2 rounded-md border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1">
             <Building2 className="h-3.5 w-3.5 text-[#4B5563]" aria-hidden="true" />
             <span className="max-w-[180px] truncate text-xs font-medium text-[#0A0A0B]">
-              {activeBusiness.name}
+              {activeWorkspace.kind === 'OWNER'
+                ? activeWorkspace.businessName
+                : `${activeWorkspace.businessName} · ${activeWorkspace.branchName}`}
             </span>
-            <Badge tone={verificationTone(activeBusiness.verificationStatus)}>
-              {activeBusiness.verificationStatus}
+            <Badge tone={verificationTone(activeWorkspace.verificationStatus)}>
+              {activeWorkspace.verificationStatus}
             </Badge>
           </div>
-        ) : (
+        ) : !isSuperAdmin ? (
           <span className="hidden sm:inline-flex items-center rounded-md border border-[#E5E7EB] bg-[#F7F8FA] px-2.5 py-1 text-[11px] font-medium text-[#6B7280]">
-            No business context
+            No workspace context
           </span>
+        ) : null}
+
+        {ownerBranches.length > 1 && activeBranchId && (
+          <div className="hidden xl:flex items-center gap-1.5">
+            <GitBranch className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
+            <label htmlFor="active-branch-select" className="sr-only">
+              Active branch
+            </label>
+            <select
+              id="active-branch-select"
+              value={activeBranchId}
+              onChange={(event) => selectBranch(event.target.value)}
+              className="h-8 max-w-[160px] rounded-md border border-[#D1D5DB] bg-white px-2 text-xs text-[#0A0A0B] focus:border-[#2563EB] focus:outline-none"
+            >
+              {ownerBranches.map((branch) => (
+                <option key={branch.branchId} value={branch.branchId}>
+                  {branch.name}
+                  {branch.isActive ? '' : ' (Inactive)'}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
 
         <div className="hidden md:flex items-center border-l border-[#E5E7EB] pl-3 text-xs text-[#4B5563]">

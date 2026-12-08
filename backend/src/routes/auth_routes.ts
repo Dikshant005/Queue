@@ -1,6 +1,7 @@
 import { Router, type RequestHandler } from "express";
 import type { ZodType } from "zod";
 import {
+  getAccessContext,
   getMe,
   logout,
   refresh,
@@ -37,5 +38,6 @@ router.post("/otp/verify", validateBody(verifyOtpSchema), verifyOtp);
 router.post("/refresh", validateBody(refreshSchema), refresh);
 router.post("/logout", validateBody(refreshSchema), logout);
 router.get("/me", authMiddleware, getMe);
+router.get("/access-context", authMiddleware, getAccessContext);
 
 export { router as authRoutes };

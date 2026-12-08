@@ -7,7 +7,7 @@ import { prisma } from "../lib/prisma.js";
 type Permission = (typeof QueuePermission)[keyof typeof QueuePermission];
 type StaffRole = (typeof QueueStaffRole)[keyof typeof QueueStaffRole];
 
-const allPermissions = [
+export const allPermissions = [
   QueuePermission.MANAGE_SESSIONS,
   QueuePermission.MANAGE_LANES,
   QueuePermission.MANAGE_CAPACITY,
@@ -55,7 +55,7 @@ export type BranchStaffAuthorization =
   | { status: "BRANCH_NOT_FOUND" }
   | { status: "STAFF_MEMBERSHIP_REQUIRED" };
 
-const resolveStaffRolesAndPermissions = (
+export const resolveStaffRolesAndPermissions = (
   queueRoles: Array<{ role: StaffRole }>,
   permissionOverrides: Array<{ permission: Permission; granted: boolean }>,
 ): { roles: ReadonlySet<StaffRole>; permissions: ReadonlySet<Permission> } => {

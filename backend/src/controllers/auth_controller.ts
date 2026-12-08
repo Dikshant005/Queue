@@ -1,5 +1,8 @@
 import type { Request, Response } from "express";
 import {
+  getUserAccessContext,
+} from "../services/access_context_service.js";
+import {
   getCustomerById,
   refreshAuthSession,
   revokeAuthSession,
@@ -148,4 +151,17 @@ export const getMe = async (req: Request, res: Response) => {
   }
 
   return res.status(200).json(user);
+};
+
+export const getAccessContext = async (req: Request, res: Response) => {
+  if (!req.userId) {
+    return res.status(401).json({ status: "UNAUTHORIZED" });
+  }
+
+  const result = await getUserAccessContext(req.userId);
+  if (result.status === "USER_NOT_FOUND") {
+    return res.status(404).json({ status: "USER_NOT_FOUND" });
+  }
+
+  return res.status(200).json({ data: result.data });
 };
