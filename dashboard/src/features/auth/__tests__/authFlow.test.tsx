@@ -1,0 +1,230 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AppProviders } from '@/app/providers/AppProviders'
+import { AppRoutes } from '@/app/router/AppRouter'
+import { authApi } from '@/features/auth/api/authApi'
+import { businessApi } from '@/features/workspace/api/businessApi'
+import { ApiError } from '@/lib/api/errors'
+import { tokenStore } from '@/lib/api/tokenStore'
+import { createAppQueryClient } from '@/lib/query/queryClient'
+
+function renderWithRouter(initialEntries: string[] = ['/login']) {
+  const queryClient = createAppQueryClient()
+  return {
+    queryClient,
+    ...render(
+      <MemoryRouter initialEntries={initialEntries}>
+        <AppProviders client={queryClient}>
+          <AppRoutes />
+        </AppProviders>
+      </MemoryRouter>,
+    ),
+  }
+}
+
+describe('Authentication UI & Session Lifecycle', () => {
+  beforeEach(() => {
+    vi.spyOn(businessApi, 'listOwnedBusinesses').mockResolvedValue({
+      items: [],
+      pagination: { page: 1, limit: 20, total: 0, totalPages: 0, hasNext: false },
+    })
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('validates Indian mobile numbers before requesting OTP', async () => {
+    const sendSpy = vi.spyOn(authApi, 'sendLoginOtp')
+    const user = userEvent.setup()
+
+    renderWithRouter(['/login'])
+
+    await user.type(screen.getByLabelText(/mobile number/i), '12345')
+    await user.click(screen.getByRole('button', { name: /send verification code/i }))
+
+    expect(
+      screen.getByText(/enter a valid 10-digit indian mobile number/i),
+    ).toBeInTheDocument()
+    expect(sendSpy).not.toHaveBeenCalled()
+  })
+
+  it('displays backend CUSTOMER_NOT_FOUND error when phone is unregistered', async () => {
+    vi.spyOn(authApi, 'sendLoginOtp').mockRejectedValue(
+      new ApiError({
+        statusCode: 404,
+        code: 'CUSTOMER_NOT_FOUND',
+        message: 'No FLOWGUARD account was found for this phone number.',
+      }),
+    )
+    const user = userEvent.setup()
+
+    renderWithRouter(['/login'])
+
+    await user.type(screen.getByLabelText(/mobile number/i), '9876543210')
+    await user.click(screen.getByRole('button', { name: /send verification code/i }))
+
+    expect(
+      await screen.findByText(/no flowguard account was found for this phone number/i),
+    ).toBeInTheDocument()
+  })
+
+  it('completes OTP login, renders dashboard, and clears session + queries on logout', async () => {
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    vi.spyOn(authApi, 'sendLoginOtp').mockResolvedValue({
+      requestId: 'req-1',
+      expiresAt,
+    })
+    vi.spyOn(authApi, 'verifyOtp').mockImplementation(async () => {
+      tokenStore.setTokens({
+        accessToken: 'access-abc',
+        refreshToken: 'refresh-abc',
+      })
+      return {
+        status: 'authenticated',
+        accessToken: 'access-abc',
+        refreshToken: 'refresh-abc',
+        user: {
+          id: 'user-1',
+          fullName: 'Aarav Sharma',
+          phone: '9876543210',
+        },
+      }
+    })
+    const logoutSpy = vi.spyOn(authApi, 'logout').mockResolvedValue({
+      status: 'SESSION_REVOKED',
+    })
+
+    const user = userEvent.setup()
+    const { queryClient } = renderWithRouter(['/login'])
+
+    await user.type(screen.getByLabelText(/mobile number/i), '9876543210')
+    await user.click(screen.getByRole('button', { name: /send verification code/i }))
+
+    const otpInput = await screen.findByLabelText(/6-digit verification code/i)
+    await user.type(otpInput, '123456')
+    await user.click(screen.getByRole('button', { name: /verify and sign in/i }))
+
+    expect(await screen.findByText(/welcome, aarav sharma/i)).toBeInTheDocument()
+    expect(window.localStorage.length).toBe(0)
+
+    await user.click(screen.getByRole('button', { name: /sign out/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/sign in to flowguard/i)).toBeInTheDocument()
+    })
+    expect(logoutSpy).toHaveBeenCalledWith('refresh-abc')
+    expect(tokenStore.getTokens()).toBeNull()
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0)
+  })
+
+  it('handles invalid OTP, expired OTP, and SMS quota resend restrictions', async () => {
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    const sendSpy = vi
+      .spyOn(authApi, 'sendLoginOtp')
+      .mockResolvedValueOnce({ requestId: 'req-1', expiresAt })
+      .mockRejectedValueOnce(
+        new ApiError({
+          statusCode: 429,
+          code: 'SMS_QUOTA_EXHAUSTED',
+          message: 'SMS verification quota has been reached. Please try again later.',
+        }),
+      )
+
+    const verifySpy = vi
+      .spyOn(authApi, 'verifyOtp')
+      .mockRejectedValueOnce(
+        new ApiError({
+          statusCode: 400,
+          code: 'INVALID_OTP',
+          message: 'The verification code is incorrect. Please check and try again.',
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApiError({
+          statusCode: 400,
+          code: 'OTP_EXPIRED',
+          message: 'This verification code has expired. Please request a new OTP.',
+        }),
+      )
+
+    const user = userEvent.setup()
+    renderWithRouter(['/login'])
+
+    await user.type(screen.getByLabelText(/mobile number/i), '9876543210')
+    await user.click(screen.getByRole('button', { name: /send verification code/i }))
+
+    const otpInput = await screen.findByLabelText(/6-digit verification code/i)
+    await user.type(otpInput, '111111')
+    await user.click(screen.getByRole('button', { name: /verify and sign in/i }))
+
+    expect(
+      await screen.findByText(/the verification code is incorrect/i),
+    ).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /verify and sign in/i }))
+    expect(
+      await screen.findByText(/this verification code has expired/i),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/code expired\. request a new code\./i)).toBeInTheDocument()
+    expect(verifySpy).toHaveBeenCalledTimes(2)
+
+    const resendBtn = screen.getByRole('button', { name: /resend otp/i })
+    await user.click(resendBtn)
+
+    expect(sendSpy).toHaveBeenCalledTimes(2)
+    expect(
+      await screen.findByText(/sms verification quota has been reached/i),
+    ).toBeInTheDocument()
+    expect(resendBtn).toBeDisabled()
+  })
+
+  it('still clears local session when remote logout fails', async () => {
+    const expiresAt = new Date(Date.now() + 5 * 60_000).toISOString()
+    vi.spyOn(authApi, 'sendLoginOtp').mockResolvedValue({
+      requestId: 'req-1',
+      expiresAt,
+    })
+    vi.spyOn(authApi, 'verifyOtp').mockImplementation(async () => {
+      tokenStore.setTokens({
+        accessToken: 'access-abc',
+        refreshToken: 'refresh-abc',
+      })
+      return {
+        status: 'authenticated',
+        accessToken: 'access-abc',
+        refreshToken: 'refresh-abc',
+        user: { id: 'u1', fullName: 'Priya Verma', phone: '9876500000' },
+      }
+    })
+    vi.spyOn(authApi, 'logout').mockRejectedValue(
+      new ApiError({
+        statusCode: null,
+        code: 'NETWORK_ERROR',
+        message: 'Network error',
+        isNetworkError: true,
+      }),
+    )
+
+    const user = userEvent.setup()
+    renderWithRouter(['/login'])
+
+    await user.type(screen.getByLabelText(/mobile number/i), '9876500000')
+    await user.click(screen.getByRole('button', { name: /send verification code/i }))
+    await user.type(
+      await screen.findByLabelText(/6-digit verification code/i),
+      '654321',
+    )
+    await user.click(screen.getByRole('button', { name: /verify and sign in/i }))
+
+    await screen.findByText(/welcome, priya verma/i)
+    await user.click(screen.getByRole('button', { name: /sign out/i }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/sign in to flowguard/i)).toBeInTheDocument()
+    })
+    expect(tokenStore.getTokens()).toBeNull()
+  })
+})
