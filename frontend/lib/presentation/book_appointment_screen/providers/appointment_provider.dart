@@ -134,6 +134,7 @@ class AppointmentListState {
 abstract class _BaseAppointmentListController
     extends Notifier<AppointmentListState> {
   Future<void>? _inFlightLoad;
+  int _generation = 0;
 
   Future<PaginatedAppointmentsDto> fetchPage(int page, int limit);
 
@@ -141,6 +142,7 @@ abstract class _BaseAppointmentListController
   AppointmentListState build() {
     ref.listen<AuthState>(authControllerProvider, (previous, next) {
       if (previous?.isAuthenticated == true && !next.isAuthenticated) {
+        _generation++;
         _inFlightLoad = null;
         state = const AppointmentListState();
       } else if (previous?.isAuthenticated != true &&
@@ -163,7 +165,8 @@ abstract class _BaseAppointmentListController
     if (_inFlightLoad != null && !forceRefresh) {
       return _inFlightLoad!;
     }
-    final future = _executePage1();
+    final gen = ++_generation;
+    final future = _executePage1(gen);
     _inFlightLoad = future;
     future.whenComplete(() {
       if (identical(_inFlightLoad, future)) {
@@ -173,7 +176,7 @@ abstract class _BaseAppointmentListController
     return future;
   }
 
-  Future<void> _executePage1() async {
+  Future<void> _executePage1(int gen) async {
     if (!ref.read(authControllerProvider).isAuthenticated) {
       state = const AppointmentListState(hasLoadedOnce: true);
       return;
@@ -183,6 +186,7 @@ abstract class _BaseAppointmentListController
 
     try {
       final result = await fetchPage(1, 20);
+      if (gen != _generation) return;
       state = AppointmentListState(
         items: result.items,
         pagination: result.pagination,
@@ -190,12 +194,14 @@ abstract class _BaseAppointmentListController
         hasLoadedOnce: true,
       );
     } on ApiException catch (error) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoading: false,
         hasLoadedOnce: true,
         errorMessage: error.message,
       );
     } catch (_) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoading: false,
         hasLoadedOnce: true,
@@ -208,22 +214,26 @@ abstract class _BaseAppointmentListController
     if (!ref.read(authControllerProvider).isAuthenticated) return;
     if (state.isLoading || state.isLoadingMore || !state.hasNext) return;
 
+    final gen = _generation;
     final nextPage = (state.pagination?.page ?? 1) + 1;
     state = state.copyWith(isLoadingMore: true, clearError: true);
 
     try {
       final result = await fetchPage(nextPage, state.pagination?.limit ?? 20);
+      if (gen != _generation) return;
       state = state.copyWith(
         items: [...state.items, ...result.items],
         pagination: result.pagination,
         isLoadingMore: false,
       );
     } on ApiException catch (error) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoadingMore: false,
         errorMessage: error.message,
       );
     } catch (_) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoadingMore: false,
         errorMessage: 'Unable to load more appointments.',

@@ -763,6 +763,7 @@ class NotificationDeviceState {
 class NotificationDeviceController extends Notifier<NotificationDeviceState> {
   String? _activeToken;
   StreamSubscription<String>? _refreshSub;
+  int _generation = 0;
 
   @override
   NotificationDeviceState build() {
@@ -773,6 +774,7 @@ class NotificationDeviceController extends Notifier<NotificationDeviceState> {
 
     ref.listen<AuthState>(authControllerProvider, (previous, next) {
       if (previous?.isAuthenticated == true && !next.isAuthenticated) {
+        _generation++;
         _refreshSub?.cancel();
         _refreshSub = null;
         _activeToken = null;
@@ -806,8 +808,12 @@ class NotificationDeviceController extends Notifier<NotificationDeviceState> {
       return false;
     }
 
+    final gen = _generation;
     try {
       final registration = await tokenProvider.getDeviceRegistration();
+      if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+        return false;
+      }
       if (registration == null || registration.token.trim().length < 10) {
         state = const NotificationDeviceState(
           status: DeviceRegistrationStatus.idle,
@@ -821,6 +827,9 @@ class NotificationDeviceController extends Notifier<NotificationDeviceState> {
                 platform: registration.platform,
                 deviceLabel: registration.deviceLabel,
               );
+      if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+        return false;
+      }
       _activeToken = registration.token;
       _ensureTokenRefreshSubscription(
         platform: registration.platform,
@@ -832,12 +841,14 @@ class NotificationDeviceController extends Notifier<NotificationDeviceState> {
       );
       return true;
     } on ApiException catch (error) {
+      if (gen != _generation) return false;
       state = state.copyWith(
         status: DeviceRegistrationStatus.error,
         errorMessage: error.message,
       );
       return false;
     } catch (_) {
+      if (gen != _generation) return false;
       state = state.copyWith(
         status: DeviceRegistrationStatus.error,
         errorMessage: 'Unable to register device for push notifications.',
@@ -870,6 +881,7 @@ class NotificationDeviceController extends Notifier<NotificationDeviceState> {
     required PushDevicePlatform platform,
     String? deviceLabel,
   }) async {
+    final gen = _generation;
     try {
       final saved =
           await ref.read(notificationRepositoryProvider).registerDevice(
@@ -877,6 +889,9 @@ class NotificationDeviceController extends Notifier<NotificationDeviceState> {
                 platform: platform,
                 deviceLabel: deviceLabel,
               );
+      if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+        return;
+      }
       _activeToken = token;
       state = NotificationDeviceState(
         status: DeviceRegistrationStatus.registered,
@@ -889,6 +904,7 @@ class NotificationDeviceController extends Notifier<NotificationDeviceState> {
 
   /// Revokes active device registration prior to clearing session credentials.
   Future<void> revokeRegisteredDeviceBeforeLogout() async {
+    _generation++;
     final token = _activeToken;
     final deviceId = state.activeDevice?.id;
     if ((token == null || token.isEmpty) &&

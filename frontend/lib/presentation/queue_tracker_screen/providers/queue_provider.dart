@@ -59,11 +59,13 @@ class ActiveQueuesState {
 
 class ActiveQueuesController extends Notifier<ActiveQueuesState> {
   Future<void>? _inFlightLoad;
+  int _generation = 0;
 
   @override
   ActiveQueuesState build() {
     ref.listen<AuthState>(authControllerProvider, (previous, next) {
       if (previous?.isAuthenticated == true && !next.isAuthenticated) {
+        _generation++;
         _inFlightLoad = null;
         state = const ActiveQueuesState();
       }
@@ -82,7 +84,8 @@ class ActiveQueuesController extends Notifier<ActiveQueuesState> {
     if (_inFlightLoad != null && !forceRefresh) {
       return _inFlightLoad!;
     }
-    final future = _executeLoad();
+    final gen = ++_generation;
+    final future = _executeLoad(gen);
     _inFlightLoad = future;
     future.whenComplete(() {
       if (identical(_inFlightLoad, future)) {
@@ -92,7 +95,7 @@ class ActiveQueuesController extends Notifier<ActiveQueuesState> {
     return future;
   }
 
-  Future<void> _executeLoad() async {
+  Future<void> _executeLoad(int gen) async {
     if (!ref.read(authControllerProvider).isAuthenticated) {
       state = const ActiveQueuesState(hasLoadedOnce: true);
       return;
@@ -103,18 +106,21 @@ class ActiveQueuesController extends Notifier<ActiveQueuesState> {
     try {
       final items =
           await ref.read(queueRepositoryProvider).getActiveQueueEntries();
+      if (gen != _generation) return;
       state = ActiveQueuesState(
         items: items,
         isLoading: false,
         hasLoadedOnce: true,
       );
     } on ApiException catch (error) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoading: false,
         hasLoadedOnce: true,
         errorMessage: error.message,
       );
     } catch (_) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoading: false,
         hasLoadedOnce: true,
@@ -172,11 +178,13 @@ class QueueHistoryState {
 
 class QueueHistoryController extends Notifier<QueueHistoryState> {
   Future<void>? _inFlightLoad;
+  int _generation = 0;
 
   @override
   QueueHistoryState build() {
     ref.listen<AuthState>(authControllerProvider, (previous, next) {
       if (previous?.isAuthenticated == true && !next.isAuthenticated) {
+        _generation++;
         _inFlightLoad = null;
         state = const QueueHistoryState();
       }
@@ -195,7 +203,8 @@ class QueueHistoryController extends Notifier<QueueHistoryState> {
     if (_inFlightLoad != null && !forceRefresh) {
       return _inFlightLoad!;
     }
-    final future = _executeLoadPage1();
+    final gen = ++_generation;
+    final future = _executeLoadPage1(gen);
     _inFlightLoad = future;
     future.whenComplete(() {
       if (identical(_inFlightLoad, future)) {
@@ -205,7 +214,7 @@ class QueueHistoryController extends Notifier<QueueHistoryState> {
     return future;
   }
 
-  Future<void> _executeLoadPage1() async {
+  Future<void> _executeLoadPage1(int gen) async {
     if (!ref.read(authControllerProvider).isAuthenticated) {
       state = const QueueHistoryState(hasLoadedOnce: true);
       return;
@@ -217,6 +226,7 @@ class QueueHistoryController extends Notifier<QueueHistoryState> {
       final result = await ref
           .read(queueRepositoryProvider)
           .getQueueHistory(page: 1, limit: 20);
+      if (gen != _generation) return;
       state = QueueHistoryState(
         items: result.items,
         pagination: result.pagination,
@@ -224,12 +234,14 @@ class QueueHistoryController extends Notifier<QueueHistoryState> {
         hasLoadedOnce: true,
       );
     } on ApiException catch (error) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoading: false,
         hasLoadedOnce: true,
         errorMessage: error.message,
       );
     } catch (_) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoading: false,
         hasLoadedOnce: true,
@@ -242,6 +254,7 @@ class QueueHistoryController extends Notifier<QueueHistoryState> {
     if (!ref.read(authControllerProvider).isAuthenticated) return;
     if (state.isLoading || state.isLoadingMore || !state.hasNext) return;
 
+    final gen = _generation;
     final nextPage = (state.pagination?.page ?? 1) + 1;
     state = state.copyWith(isLoadingMore: true, clearError: true);
 
@@ -249,17 +262,20 @@ class QueueHistoryController extends Notifier<QueueHistoryState> {
       final result = await ref
           .read(queueRepositoryProvider)
           .getQueueHistory(page: nextPage, limit: state.pagination?.limit ?? 20);
+      if (gen != _generation) return;
       state = state.copyWith(
         items: [...state.items, ...result.items],
         pagination: result.pagination,
         isLoadingMore: false,
       );
     } on ApiException catch (error) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoadingMore: false,
         errorMessage: error.message,
       );
     } catch (_) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoadingMore: false,
         errorMessage: 'Unable to load more queue history.',

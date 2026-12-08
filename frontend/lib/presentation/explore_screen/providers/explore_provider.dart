@@ -144,11 +144,25 @@ class ExploreState {
 class ExploreController extends Notifier<ExploreState> {
   Timer? _searchDebounce;
   int _requestGeneration = 0;
+  int _authGeneration = 0;
 
   @override
   ExploreState build() {
     ref.onDispose(() {
       _searchDebounce?.cancel();
+    });
+
+    ref.listen<AuthState>(authControllerProvider, (previous, next) {
+      if (previous?.isAuthenticated == true && !next.isAuthenticated) {
+        _searchDebounce?.cancel();
+        _requestGeneration++;
+        _authGeneration++;
+        state = const ExploreState();
+      } else if (previous?.isAuthenticated != true &&
+          next.isAuthenticated &&
+          state.hasLoadedOnce) {
+        refresh();
+      }
     });
 
     ref.listen<HomeState>(homeControllerProvider, (previous, next) {
@@ -193,9 +207,14 @@ class ExploreController extends Notifier<ExploreState> {
     }
 
     if (!ref.read(authControllerProvider).isAuthenticated) return;
+    final authGen = _authGeneration;
 
     try {
       final categories = await ref.read(homeRepositoryProvider).getCategories();
+      if (authGen != _authGeneration ||
+          !ref.read(authControllerProvider).isAuthenticated) {
+        return;
+      }
       state = state.copyWith(categories: categories);
     } catch (_) {
       // Categories failure should not block search/discovery.

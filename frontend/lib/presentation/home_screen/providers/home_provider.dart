@@ -46,11 +46,16 @@ class HomeState {
 
 class HomeController extends Notifier<HomeState> {
   Future<void>? _inFlightLoad;
+  int _generation = 0;
+  bool _isCheckingLocationInLoad = false;
 
   @override
   HomeState build() {
     ref.listen<AuthState>(authControllerProvider, (previous, next) {
       if (previous?.isAuthenticated == true && !next.isAuthenticated) {
+        _generation++;
+        _inFlightLoad = null;
+        _isCheckingLocationInLoad = false;
         state = const HomeState();
       } else if (previous?.isAuthenticated != true && next.isAuthenticated) {
         loadHome(forceRefresh: true);
@@ -58,7 +63,8 @@ class HomeController extends Notifier<HomeState> {
     });
 
     ref.listen<LocationState>(locationControllerProvider, (previous, next) {
-      if (previous?.coordinates != next.coordinates &&
+      if (!_isCheckingLocationInLoad &&
+          previous?.coordinates != next.coordinates &&
           next.hasCoordinates &&
           ref.read(authControllerProvider).isAuthenticated) {
         loadHome(forceRefresh: true, skipLocationCheck: true);
@@ -84,7 +90,11 @@ class HomeController extends Notifier<HomeState> {
       return _inFlightLoad!;
     }
 
-    final future = _executeLoadHome(skipLocationCheck: skipLocationCheck);
+    final gen = ++_generation;
+    final future = _executeLoadHome(
+      skipLocationCheck: skipLocationCheck,
+      gen: gen,
+    );
     _inFlightLoad = future;
     future.whenComplete(() {
       if (identical(_inFlightLoad, future)) {
@@ -94,7 +104,10 @@ class HomeController extends Notifier<HomeState> {
     return future;
   }
 
-  Future<void> _executeLoadHome({required bool skipLocationCheck}) async {
+  Future<void> _executeLoadHome({
+    required bool skipLocationCheck,
+    required int gen,
+  }) async {
     final authState = ref.read(authControllerProvider);
     if (!authState.isAuthenticated) {
       state = state.copyWith(
@@ -116,9 +129,17 @@ class HomeController extends Notifier<HomeState> {
     try {
       var locationState = ref.read(locationControllerProvider);
       if (!skipLocationCheck && !locationState.hasCoordinates) {
-        locationState = await ref
-            .read(locationControllerProvider.notifier)
-            .checkCurrentLocation();
+        _isCheckingLocationInLoad = true;
+        try {
+          locationState = await ref
+              .read(locationControllerProvider.notifier)
+              .checkCurrentLocation();
+        } finally {
+          _isCheckingLocationInLoad = false;
+        }
+        if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+          return;
+        }
       }
 
       final coords = locationState.coordinates;
@@ -126,6 +147,9 @@ class HomeController extends Notifier<HomeState> {
             latitude: coords?.latitude,
             longitude: coords?.longitude,
           );
+      if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+        return;
+      }
 
       state = state.copyWith(
         dashboard: dashboard,
@@ -135,12 +159,18 @@ class HomeController extends Notifier<HomeState> {
         clearError: true,
       );
     } on ApiException catch (error) {
+      if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+        return;
+      }
       state = state.copyWith(
         isLoading: false,
         hasLoadedOnce: true,
         errorMessage: error.message,
       );
     } catch (_) {
+      if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+        return;
+      }
       state = state.copyWith(
         isLoading: false,
         hasLoadedOnce: true,
@@ -153,13 +183,15 @@ class HomeController extends Notifier<HomeState> {
   Future<void> loadMoreNearby() async {
     final current = state.dashboard;
     final coords = ref.read(locationControllerProvider).coordinates;
-    if (current == null ||
+    if (!ref.read(authControllerProvider).isAuthenticated ||
+        current == null ||
         coords == null ||
         state.isLoadingMoreNearby ||
         !current.nearbyBusinesses.pagination.hasNext) {
       return;
     }
 
+    final gen = _generation;
     state = state.copyWith(isLoadingMoreNearby: true);
     try {
       final nextPage = current.nearbyBusinesses.pagination.page + 1;
@@ -169,6 +201,9 @@ class HomeController extends Notifier<HomeState> {
                 longitude: coords.longitude,
                 page: nextPage,
               );
+      if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+        return;
+      }
 
       final merged = PaginatedNearbyBusinesses(
         items: [
@@ -190,6 +225,9 @@ class HomeController extends Notifier<HomeState> {
         ),
       );
     } catch (_) {
+      if (gen != _generation || !ref.read(authControllerProvider).isAuthenticated) {
+        return;
+      }
       state = state.copyWith(isLoadingMoreNearby: false);
     }
   }

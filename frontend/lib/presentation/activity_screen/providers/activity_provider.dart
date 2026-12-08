@@ -38,7 +38,14 @@ enum MyAppointmentsTab {
 
 class MyAppointmentsTabNotifier extends Notifier<MyAppointmentsTab> {
   @override
-  MyAppointmentsTab build() => MyAppointmentsTab.upcoming;
+  MyAppointmentsTab build() {
+    ref.listen<AuthState>(authControllerProvider, (previous, next) {
+      if (previous?.isAuthenticated == true && !next.isAuthenticated) {
+        state = MyAppointmentsTab.upcoming;
+      }
+    });
+    return MyAppointmentsTab.upcoming;
+  }
 
   void selectTab(MyAppointmentsTab tab) {
     state = tab;

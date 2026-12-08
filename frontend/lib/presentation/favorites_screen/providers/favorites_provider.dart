@@ -102,10 +102,13 @@ class FavoritesState {
 }
 
 class FavoritesController extends Notifier<FavoritesState> {
+  int _generation = 0;
+
   @override
   FavoritesState build() {
     ref.listen<AuthState>(authControllerProvider, (previous, next) {
       if (previous?.isAuthenticated == true && !next.isAuthenticated) {
+        _generation++;
         state = const FavoritesState();
       }
     });
@@ -133,6 +136,7 @@ class FavoritesController extends Notifier<FavoritesState> {
       if (alreadyLoaded || isLoading) return;
     }
 
+    final gen = _generation;
     state = state.copyWith(
       isLoadingBusinesses: isBusiness ? true : null,
       isLoadingServices: isBusiness ? null : true,
@@ -143,15 +147,18 @@ class FavoritesController extends Notifier<FavoritesState> {
       final page = await ref
           .read(favoritesRepositoryProvider)
           .listFavorites(type: type, page: 1);
+      if (gen != _generation) return;
 
       _applyPageResult(type: type, pageResult: page, append: false);
     } on ApiException catch (error) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoadingBusinesses: isBusiness ? false : null,
         isLoadingServices: isBusiness ? null : false,
         errorMessage: error.message,
       );
     } catch (_) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoadingBusinesses: isBusiness ? false : null,
         isLoadingServices: isBusiness ? null : false,
@@ -169,6 +176,7 @@ class FavoritesController extends Notifier<FavoritesState> {
         : state.isLoadingMoreServices;
     if (!hasNext || isLoadingMore) return;
 
+    final gen = _generation;
     state = state.copyWith(
       isLoadingMoreBusinesses: isBusiness ? true : null,
       isLoadingMoreServices: isBusiness ? null : true,
@@ -180,8 +188,10 @@ class FavoritesController extends Notifier<FavoritesState> {
       final page = await ref
           .read(favoritesRepositoryProvider)
           .listFavorites(type: type, page: nextPage);
+      if (gen != _generation) return;
       _applyPageResult(type: type, pageResult: page, append: true);
     } catch (_) {
+      if (gen != _generation) return;
       state = state.copyWith(
         isLoadingMoreBusinesses: isBusiness ? false : null,
         isLoadingMoreServices: isBusiness ? null : false,
@@ -236,13 +246,15 @@ class FavoritesController extends Notifier<FavoritesState> {
         : state.serviceFavoriteIds;
     if (map.containsKey(targetId)) return;
 
+    final gen = _generation;
     try {
       final repo = ref.read(favoritesRepositoryProvider);
       final isFav = await repo.checkFavorite(type: type, targetId: targetId);
-      if (!isFav) return;
+      if (!isFav || gen != _generation) return;
 
       // Resolve the favorite record ID so deletion has the server favoriteId.
       final favoriteId = await _findFavoriteId(type, targetId);
+      if (gen != _generation) return;
       if (favoriteId != null) {
         final nextIds = Map<String, String>.from(
           type == FavoriteType.business
@@ -299,6 +311,7 @@ class FavoritesController extends Notifier<FavoritesState> {
     final wasOptimistic = state.optimisticAddedKeys.contains(key);
     final currentlyFavorited = existingFavoriteId != null || wasOptimistic;
 
+    final gen = _generation;
     final snapshot = state;
     final nextPending = {...state.pendingKeys, key};
 
@@ -324,12 +337,15 @@ class FavoritesController extends Notifier<FavoritesState> {
 
       try {
         existingFavoriteId ??= await _findFavoriteId(type, targetId);
+        if (gen != _generation) return false;
         if (existingFavoriteId != null) {
           await repo.deleteFavorite(existingFavoriteId);
         }
+        if (gen != _generation) return false;
         _removePending(key);
         return true;
       } on ApiException catch (error) {
+        if (gen != _generation) return false;
         if (error.statusCode == 404) {
           _removePending(key);
           return true;
@@ -340,6 +356,7 @@ class FavoritesController extends Notifier<FavoritesState> {
         );
         return false;
       } catch (_) {
+        if (gen != _generation) return false;
         state = snapshot.copyWith(
           pendingKeys: _withoutKey(state.pendingKeys, key),
           errorMessage: 'Failed to remove favorite. Changes reverted.',
@@ -358,6 +375,7 @@ class FavoritesController extends Notifier<FavoritesState> {
 
     try {
       final created = await repo.addFavorite(type: type, targetId: targetId);
+      if (gen != _generation) return false;
       final nextIds = Map<String, String>.from(
         isBusiness ? state.businessFavoriteIds : state.serviceFavoriteIds,
       )..[targetId] = created.id;
@@ -378,8 +396,10 @@ class FavoritesController extends Notifier<FavoritesState> {
       );
       return true;
     } on ApiException catch (error) {
+      if (gen != _generation) return false;
       if (error.code == 'FAVORITE_ALREADY_EXISTS') {
         final foundId = await _findFavoriteId(type, targetId);
+        if (gen != _generation) return false;
         final nextIds = Map<String, String>.from(
           isBusiness ? state.businessFavoriteIds : state.serviceFavoriteIds,
         );
@@ -400,6 +420,7 @@ class FavoritesController extends Notifier<FavoritesState> {
       );
       return false;
     } catch (_) {
+      if (gen != _generation) return false;
       state = snapshot.copyWith(
         pendingKeys: _withoutKey(state.pendingKeys, key),
         errorMessage: 'Failed to save favorite. Please try again.',
