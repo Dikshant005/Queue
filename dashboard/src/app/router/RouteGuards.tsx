@@ -3,7 +3,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { useWorkspace } from '@/features/workspace/hooks/useWorkspace'
-import type { DashboardRole } from '@/types/auth'
+import type { DashboardRole, QueuePermission } from '@/types/auth'
 
 export function ProtectedRoute() {
   const { isAuthenticated } = useAuth()
@@ -86,6 +86,35 @@ export function WorkspaceRoleGuard({
     workspaceRoles.includes(role),
   )
 
+  if (!allowed) {
+    return <Navigate to="/unauthorized" replace />
+  }
+
+  return <>{children}</>
+}
+
+export interface WorkspacePermissionGuardProps {
+  allowedAnyPermissions: readonly QueuePermission[]
+  children: ReactNode
+}
+
+export function WorkspacePermissionGuard({
+  allowedAnyPermissions,
+  children,
+}: WorkspacePermissionGuardProps) {
+  const { isLoading, activeWorkspace, hasPermission } = useWorkspace()
+
+  if (isLoading) {
+    return <PermissionLoadingFallback />
+  }
+
+  if (!activeWorkspace) {
+    return <Navigate to="/unauthorized" replace />
+  }
+
+  const allowed = allowedAnyPermissions.some((permission) =>
+    hasPermission(permission),
+  )
   if (!allowed) {
     return <Navigate to="/unauthorized" replace />
   }

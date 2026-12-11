@@ -25,7 +25,7 @@ export function Sidebar({
   onCloseMobile,
 }: SidebarProps) {
   const { user } = useAuth()
-  const { hasAnyRole, activeWorkspace } = useWorkspace()
+  const { hasAnyRole, hasPermission, activeWorkspace } = useWorkspace()
 
   const activeWorkspaceRoles = activeWorkspace?.roles ?? []
   const visibleItems = DASHBOARD_NAVIGATION.filter((item) => {
@@ -33,8 +33,16 @@ export function Sidebar({
       return false
     }
     if (item.allowedWorkspaceRoles && item.allowedWorkspaceRoles.length > 0) {
-      return item.allowedWorkspaceRoles.some((role) =>
+      const roleMatch = item.allowedWorkspaceRoles.some((role) =>
         (activeWorkspaceRoles as readonly string[]).includes(role),
+      )
+      if (!roleMatch) {
+        return false
+      }
+    }
+    if (item.allowedAnyPermissions && item.allowedAnyPermissions.length > 0) {
+      return item.allowedAnyPermissions.some((permission) =>
+        hasPermission(permission),
       )
     }
     return true

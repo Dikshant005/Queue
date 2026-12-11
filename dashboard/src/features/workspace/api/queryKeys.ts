@@ -24,5 +24,17 @@ export const workspaceKeys = {
     ['workspace', 'branch-invitations', businessId, branchId, page] as const,
   branchInvitationsPrefix: (businessId: string, branchId: string) =>
     ['workspace', 'branch-invitations', businessId, branchId] as const,
+  queuePublicInfo: (branchId: string) =>
+    ['workspace', 'queue-public-info', branchId] as const,
+  queueConfiguration: (branchId: string) =>
+    ['workspace', 'queue-configuration', branchId] as const,
+  queuePendingEntries: (branchId: string, page = 1) =>
+    ['workspace', 'queue-pending-entries', branchId, page] as const,
+  queuePendingEntriesPrefix: (branchId: string) =>
+    ['workspace', 'queue-pending-entries', branchId] as const,
+  branchAppointments: (branchId: string, page = 1) =>
+    ['workspace', 'branch-appointments', branchId, page] as const,
+  branchAppointmentsPrefix: (branchId: string) =>
+    ['workspace', 'branch-appointments', branchId] as const,
   categories: ['workspace', 'active-categories'] as const,
 } as const

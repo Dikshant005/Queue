@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import type { DashboardRole } from '@/types/auth'
+import type { DashboardRole, QueuePermission } from '@/types/auth'
 
 export interface NavigationItem {
   id: string
@@ -15,5 +15,9 @@ export interface NavigationItem {
    * Active workspace role requirement (scoped to the currently selected workspace).
    */
   allowedWorkspaceRoles?: readonly DashboardRole[]
+  /**
+   * Active workspace permission requirement (at least one permission from backend effectivePermissions).
+   */
+  allowedAnyPermissions?: readonly QueuePermission[]
   section: 'workspace' | 'setup' | 'system'
 }

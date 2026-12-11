@@ -5,10 +5,12 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
+  ListOrdered,
   ShieldCheck,
   SlidersHorizontal,
   Users,
 } from 'lucide-react'
+import { QUEUE_OPERATIONS_PERMISSIONS } from '@/features/queue/utils/queuePermissions'
 import type { NavigationItem } from '@/types/navigation'
 
 export const DASHBOARD_NAVIGATION: readonly NavigationItem[] = [
@@ -18,6 +20,15 @@ export const DASHBOARD_NAVIGATION: readonly NavigationItem[] = [
     to: '/dashboard',
     icon: LayoutDashboard,
     description: 'Active workspace summary and role permissions',
+    section: 'workspace',
+  },
+  {
+    id: 'queue',
+    label: 'Queue Operations',
+    to: '/queue',
+    icon: ListOrdered,
+    description: 'Sessions, lanes, pending requests, calling, and service execution',
+    allowedAnyPermissions: QUEUE_OPERATIONS_PERMISSIONS,
     section: 'workspace',
   },
   {

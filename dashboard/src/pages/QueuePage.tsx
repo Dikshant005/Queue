@@ -400,7 +400,7 @@ function BranchQueueWorkspace({
         laneName: entry.lane.name,
         services: entry.services.map((s) => ({
           branchServiceId: s.branchServiceId,
-          name: s.serviceNameSnapshot,
+          name: s.name,
         })),
         token: null,
       })

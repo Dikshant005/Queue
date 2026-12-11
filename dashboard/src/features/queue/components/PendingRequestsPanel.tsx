@@ -94,7 +94,7 @@ export function PendingRequestsPanel({
         <div className="space-y-2.5">
           {items.map((entry, idx) => {
             const totalMinutes = entry.services.reduce(
-              (sum, s) => sum + s.durationMinutesSnapshot,
+              (sum, s) => sum + s.durationMinutes,
               0,
             )
             const customerDisplay =
@@ -127,10 +127,10 @@ export function PendingRequestsPanel({
                     </Badge>
                   </div>
                   <p className="text-xs text-[#374151]">
-                    {entry.services.map((s) => s.serviceNameSnapshot).join(' + ')}{' '}
+                    {entry.services.map((s) => s.name).join(' + ')}{' '}
                     <span className="text-[#6B7280]">
                       ({totalMinutes} min • requested{' '}
-                      {new Date(entry.createdAt).toLocaleTimeString(undefined, {
+                      {new Date(entry.submittedAt).toLocaleTimeString(undefined, {
                         hour: '2-digit',
                         minute: '2-digit',
                       })}

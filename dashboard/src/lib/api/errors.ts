@@ -104,6 +104,74 @@ const BACKEND_STATUS_MESSAGES: Record<string, string> = {
   INVITATION_REVOKED: 'This invitation has been revoked.',
   INVITATION_ALREADY_USED: 'This invitation has already been accepted.',
   INVITATION_EXPIRED: 'This invitation has expired.',
+  STAFF_MEMBERSHIP_REQUIRED:
+    'Active branch staff or owner access is required for this branch.',
+  QUEUE_NOT_CONFIGURED:
+    'Configure queue settings and lanes for this branch before running sessions or check-ins.',
+  QUEUE_CONFIGURATION_INCOMPLETE:
+    'Queue configuration is incomplete or has no eligible active queue-enabled lane.',
+  ACTIVE_SESSION_ALREADY_EXISTS: 'A queue session is already open for this branch.',
+  ACTIVE_SESSION_EXISTS:
+    'Close the active queue session before changing branch queue configuration.',
+  ACTIVE_ENTRIES_EXIST:
+    'Resolve active queue entries before changing the queue operating model.',
+  NO_ACTIVE_SESSION: 'No active queue session is currently open for this branch.',
+  SESSION_CLOSED: 'The queue session for this entry has already closed.',
+  QUEUE_SESSION_UNAVAILABLE: 'No open queue session is available for this operation.',
+  SESSION_HAS_UNRESOLVED_ENTRIES:
+    'Resolve all pending, waiting, called, ready, and in-service entries before closing the session.',
+  LANE_NOT_FOUND: 'The requested queue lane could not be found.',
+  LANE_UNAVAILABLE: 'This queue lane is inactive or unavailable in the current session.',
+  QUEUE_LANE_UNAVAILABLE: 'The target queue lane is not available in the active session.',
+  LANE_PAUSED: 'Resume this queue lane before calling tokens.',
+  QUEUE_LANE_PAUSED: 'This queue lane is currently paused.',
+  LANE_ALREADY_PAUSED: 'This queue lane is already paused.',
+  LANE_NOT_PAUSED: 'This queue lane is not paused.',
+  LANE_FULL: 'Lane capacity is full. Increase lane capacity or complete current entries first.',
+  CAPACITY_LIMIT_REACHED:
+    'Active called tokens have reached the lane capacity limit.',
+  CAPACITY_BELOW_RESERVED_COUNT:
+    'Lane capacity cannot be set below currently reserved slots.',
+  TASK_LANES_INCOMPLETE:
+    'In TASK mode, every active queue-enabled branch service must have a lane configured.',
+  INVALID_TIMEZONE: 'Provide a valid IANA timezone identifier (e.g. Asia/Kolkata).',
+  INVALID_CONFIGURATION: 'Review the queue configuration settings and try again.',
+  ENTRY_NOT_FOUND: 'The queue entry could not be found in this branch.',
+  ENTRY_NOT_PENDING: 'Only pending approval requests can be approved or declined.',
+  ENTRY_NOT_APPROVABLE:
+    'This request does not match the branch queue operating model or enabled services.',
+  QUEUE_SERVICE_UNAVAILABLE:
+    'One or more requested services are inactive or disabled for queues.',
+  ENTRY_NOT_WAITING: 'A token can only be issued for a waiting queue entry.',
+  FIFO_ORDER_VIOLATION:
+    'Earlier approved waiting entries in this lane must receive tokens first (FIFO order).',
+  TOKEN_PREFIX_NOT_CONFIGURED:
+    'Configure a token prefix on the queue lane before issuing tokens.',
+  NO_WAITING_TOKEN: 'No waiting entries with issued tokens are ready to be called in this lane.',
+  NO_ISSUED_TOKEN: 'Issue a token for this entry before calling or advancing it.',
+  ENTRY_NOT_CALLED: 'This entry must be in CALLED state for that action.',
+  RESPONSE_DEADLINE_EXPIRED:
+    'The 5-minute presence confirmation window has expired.',
+  INVALID_STATE_TRANSITION:
+    'This action is not valid for the queue entry current status.',
+  CANCELLATION_REASON_REQUIRED: 'A cancellation reason is required.',
+  CAPACITY_NOT_RESERVED: 'Queue entry does not hold a valid capacity reservation.',
+  STAFF_INACTIVE: 'The selected staff member or user account is inactive.',
+  STAFF_SERVICE_INELIGIBLE:
+    'The selected staff member is not assigned/qualified for all services in this queue entry.',
+  STAFF_ALREADY_ASSIGNED: 'A staff member is already assigned; use reassign instead.',
+  STAFF_NOT_ASSIGNED: 'Assign an eligible staff member before starting or completing service.',
+  SAME_STAFF_REASSIGNMENT: 'Select a different staff member to reassign this entry.',
+  APPOINTMENT_NOT_FOUND: 'The requested appointment could not be found.',
+  APPOINTMENT_SERVICE_NOT_FOUND:
+    'The requested appointment service item could not be found.',
+  APPOINTMENT_NOT_ELIGIBLE:
+    'This appointment is not eligible for check-in in its current status.',
+  CHECK_IN_TOO_EARLY:
+    'Appointment is outside the early check-in window configured for this branch.',
+  CHECK_IN_WINDOW_EXPIRED:
+    'Appointment late check-in grace window has expired.',
+  ALREADY_CHECKED_IN: 'This appointment service has already been checked into the queue.',
   VALIDATION_ERROR: 'Please review the submitted fields and try again.',
   INTERNAL_SERVER_ERROR: 'An unexpected server error occurred. Please try again.',
 }

@@ -2,7 +2,10 @@ export type QueueOperatingModel = 'VISIT' | 'TASK'
 
 export type QueueSessionStatus = 'open' | 'stopping_incoming' | 'closed'
 
-export type QueueEntryType = 'VISIT' | 'SERVICE' | 'APPOINTMENT_SERVICE'
+export type QueueEntryType =
+  | 'CUSTOMER_VISIT'
+  | 'CUSTOMER_TASK'
+  | 'APPOINTMENT_SERVICE'
 
 export type QueueEntryStatus =
   | 'PENDING_APPROVAL'
@@ -214,17 +217,17 @@ export interface BranchQueueInformation {
 
 export interface PendingQueueEntryService {
   branchServiceId: string
-  serviceNameSnapshot: string
-  servicePriceSnapshot: string | number
-  durationMinutesSnapshot: number
-  serviceOrder: number
+  name: string
+  price: number
+  durationMinutes: number
+  order: number
 }
 
 export interface PendingQueueEntry {
   id: string
   entryType: QueueEntryType
   status: 'PENDING_APPROVAL'
-  createdAt: string
+  submittedAt: string
   customer: {
     fullName: string | null
     phone: string | null
@@ -235,14 +238,12 @@ export interface PendingQueueEntry {
     name: string | null
     kind: QueueOperatingModel
   }
-  sessionLane: {
     session: {
       id: string
       status: string
       openedAt: string | null
     }
   }
-}
 
 export interface ApproveQueueEntryResult {
   id: string

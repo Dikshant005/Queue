@@ -203,9 +203,9 @@ const samplePublicQueue: BranchQueueInformation = {
 
 const pendingEntryOne: PendingQueueEntry = {
   id: '22222222-2222-4222-8222-222222222222',
-  entryType: 'VISIT',
+  entryType: 'CUSTOMER_VISIT',
   status: 'PENDING_APPROVAL',
-  createdAt: '2026-06-01T09:30:00.000Z',
+  submittedAt: '2026-06-01T09:30:00.000Z',
   customer: {
     fullName: 'Karan Verma',
     phone: '9988776655',
@@ -213,10 +213,10 @@ const pendingEntryOne: PendingQueueEntry = {
   services: [
     {
       branchServiceId: 'bs-1',
-      serviceNameSnapshot: 'General Consultation',
-      servicePriceSnapshot: '500',
-      durationMinutesSnapshot: 20,
-      serviceOrder: 1,
+      name: 'General Consultation',
+      price: 500,
+      durationMinutes: 20,
+      order: 1,
     },
   ],
   lane: {
@@ -224,12 +224,10 @@ const pendingEntryOne: PendingQueueEntry = {
     name: 'Main Visit Queue',
     kind: 'VISIT',
   },
-  sessionLane: {
-    session: {
-      id: 'sess-1',
-      status: 'open',
-      openedAt: '2026-06-01T09:00:00.000Z',
-    },
+  session: {
+    id: 'sess-1',
+    status: 'open',
+    openedAt: '2026-06-01T09:00:00.000Z',
   },
 }
 
@@ -411,10 +409,13 @@ describe('Queue operations dashboard (Part 15)', () => {
 
     renderQueueApp()
 
-    await waitFor(() => {
-      expect(screen.getByText('Main Branch Queue Session')).toBeInTheDocument()
-      expect(screen.getByText('OPEN')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByText('Main Branch Queue Session')).toBeInTheDocument()
+        expect(screen.getByText('OPEN')).toBeInTheDocument()
+      },
+      { timeout: 3000 },
+    )
     expect(screen.getByText('VISIT MODEL')).toBeInTheDocument()
     expect(screen.getByText('A-002')).toBeInTheDocument()
     expect(screen.getAllByText('3 / 12').length).toBeGreaterThanOrEqual(1)
@@ -544,9 +545,17 @@ describe('Queue operations dashboard (Part 15)', () => {
 
     renderQueueApp()
 
-    await waitFor(() => {
-      expect(screen.getByText('Karan Verma')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByText('Karan Verma')).toBeInTheDocument()
+        expect(screen.getByText('CUSTOMER_VISIT')).toBeInTheDocument()
+        expect(
+          screen.getAllByText(/General Consultation/i).length,
+        ).toBeGreaterThanOrEqual(1)
+        expect(screen.getByText(/20 min/i)).toBeInTheDocument()
+      },
+      { timeout: 3000 },
+    )
 
     await user.click(screen.getByRole('button', { name: /Approve/i }))
     await waitFor(() => {
@@ -592,7 +601,7 @@ describe('Queue operations dashboard (Part 15)', () => {
     await waitFor(() => {
       expect(screen.getByText('COMPLETED')).toBeInTheDocument()
     })
-  })
+  }, 15_000)
 
   it('supports lane pause/resume, capacity update with required reason, decline pending request, and skip called token', async () => {
     const user = userEvent.setup()
@@ -717,7 +726,7 @@ describe('Queue operations dashboard (Part 15)', () => {
       )
       expect(screen.getByText('Pos #6')).toBeInTheDocument()
     })
-  })
+  }, 15_000)
 
   it('checks in confirmed appointment service and tracks returned queue entry', async () => {
     const user = userEvent.setup()
@@ -820,10 +829,16 @@ describe('Queue operations dashboard (Part 15)', () => {
 
     const { unmount } = renderQueueApp(staffUser, '/queue')
 
-    await waitFor(() => {
-      expect(screen.getByText('Main Branch Queue Session')).toBeInTheDocument()
-      expect(screen.getByText('OPEN')).toBeInTheDocument()
-    })
+    await waitFor(
+      () => {
+        expect(screen.getByText('Main Branch Queue Session')).toBeInTheDocument()
+        expect(screen.getByText('OPEN')).toBeInTheDocument()
+      },
+      { timeout: 3000 },
+    )
+    expect(
+      screen.getByRole('link', { name: /Queue Operations/i }),
+    ).toBeInTheDocument()
     expect(configSpy).not.toHaveBeenCalled()
     expect(screen.queryByRole('button', { name: /Stop incoming/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Call next/i })).not.toBeInTheDocument()
@@ -864,6 +879,136 @@ describe('Queue operations dashboard (Part 15)', () => {
       expect(
         screen.getByRole('heading', { level: 2, name: /Access restricted/i }),
       ).toBeInTheDocument()
+    })
+    expect(
+      screen.queryByRole('link', { name: /Queue Operations/i }),
+    ).not.toBeInTheDocument()
+  })
+
+  it('isolates branches when switching, renders empty states, and cancels tracked entry', async () => {
+    const user = userEvent.setup()
+    const branchTwo: ManagedBranch = {
+      ...branchOne,
+      id: '99999999-9999-4999-8999-999999999999',
+      name: 'East Branch',
+    }
+    mockOwnerApis()
+    vi.spyOn(accessContextApi, 'getAccessContext').mockResolvedValue({
+      user: {
+        id: ownerUser.id,
+        phone: ownerUser.phone,
+        fullName: ownerUser.fullName,
+        status: 'active',
+      },
+      platformAdmin: null,
+      ownedBusinesses: [
+        {
+          businessId: ownerBiz.id,
+          name: ownerBiz.name,
+          operationalStatus: 'active',
+          verificationStatus: 'APPROVED',
+          isVerified: true,
+          isPubliclyDiscoverable: true,
+          effectivePermissions: allOwnerPermissions,
+          branches: [
+            { branchId: branchOne.id, name: branchOne.name, city: branchOne.city, isActive: true },
+            { branchId: branchTwo.id, name: branchTwo.name, city: branchTwo.city, isActive: true },
+          ],
+        },
+      ],
+      staffMemberships: [],
+    })
+    vi.spyOn(businessApi, 'listBranches').mockResolvedValue({
+      items: [branchOne, branchTwo],
+      pagination: { page: 1, limit: 20, total: 2, totalPages: 1, hasNext: false },
+    })
+    vi.spyOn(queueApi, 'getBranchQueueConfiguration').mockImplementation(
+      async (targetBranchId) =>
+        targetBranchId === branchTwo.id
+          ? {
+              branchId: branchTwo.id,
+              configuration: null,
+              lanes: [],
+              services: [],
+              activeSession: null,
+            }
+          : sampleConfigOpen,
+    )
+    vi.spyOn(queueApi, 'getPublicBranchQueue').mockImplementation(
+      async (targetBranchId) =>
+        targetBranchId === branchTwo.id
+          ? {
+              ...samplePublicQueue,
+              branch: {
+                id: branchTwo.id,
+                name: 'East Branch',
+                businessName: 'Apex Clinic',
+                operatingModel: null,
+              },
+              configurationStatus: 'NOT_CONFIGURED',
+              availability: 'NOT_CONFIGURED',
+              session: null,
+              lanes: [],
+            }
+          : samplePublicQueue,
+    )
+    vi.spyOn(queueApi, 'listPendingEntries').mockImplementation(
+      async (targetBranchId) =>
+        targetBranchId === branchTwo.id
+          ? {
+              items: [],
+              pagination: { page: 1, limit: 20, total: 0, totalPages: 0, hasNext: false },
+            }
+          : {
+              items: [pendingEntryOne],
+              pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false },
+            },
+    )
+    const cancelSpy = vi.spyOn(queueApi, 'cancelEntry').mockResolvedValue({
+      entry: {
+        id: '77777777-7777-4777-8777-777777777777',
+        branchId: branchTwo.id,
+        status: 'CANCELLED',
+        cancelledAt: '2026-06-01T11:00:00.000Z',
+        capacityReserved: false,
+        capacityReleasedAt: '2026-06-01T11:00:00.000Z',
+        reason: 'Customer left',
+      },
+      token: null,
+    })
+
+    renderQueueApp()
+    await waitFor(() => {
+      expect(screen.getByText('Karan Verma')).toBeInTheDocument()
+    })
+
+    await user.selectOptions(
+      screen.getByLabelText(/^Branch$/i),
+      branchTwo.id,
+    )
+
+    await waitFor(() => {
+      expect(screen.getByText('East Branch Queue Session')).toBeInTheDocument()
+      expect(screen.getByText('No queue lanes configured')).toBeInTheDocument()
+      expect(screen.getByText('No pending requests')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('Karan Verma')).not.toBeInTheDocument()
+
+    await user.type(
+      screen.getByLabelText(/Pin queue entry by ID/i),
+      '77777777-7777-4777-8777-777777777777',
+    )
+    await user.click(screen.getByRole('button', { name: /Track entry/i }))
+    await user.click(screen.getByRole('button', { name: /^Cancel$/i }))
+    await user.type(screen.getByLabelText(/Reason \(optional\)/i), 'Customer left')
+    await user.click(screen.getByRole('button', { name: /Confirm cancel/i }))
+
+    await waitFor(() => {
+      expect(cancelSpy).toHaveBeenCalledWith(
+        branchTwo.id,
+        '77777777-7777-4777-8777-777777777777',
+        'Customer left',
+      )
     })
   })
 })

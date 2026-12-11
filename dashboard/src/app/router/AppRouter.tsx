@@ -3,8 +3,10 @@ import {
   ProtectedRoute,
   PublicOnlyRoute,
   RoleGuard,
+  WorkspacePermissionGuard,
   WorkspaceRoleGuard,
 } from '@/app/router/RouteGuards'
+import { QUEUE_OPERATIONS_PERMISSIONS } from '@/features/queue/utils/queuePermissions'
 import { DashboardShell } from '@/components/layout/DashboardShell'
 import { AccessContextPage } from '@/pages/AccessContextPage'
 import { BranchesPage } from '@/pages/BranchesPage'
@@ -15,6 +17,7 @@ import { DashboardOverviewPage } from '@/pages/DashboardOverviewPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { NotFoundPage } from '@/pages/NotFoundPage'
 import { PlatformAdminPage } from '@/pages/PlatformAdminPage'
+import { QueuePage } from '@/pages/QueuePage'
 import { RegisterBusinessPage } from '@/pages/RegisterBusinessPage'
 import { ServicesPage } from '@/pages/ServicesPage'
 import { StaffPage } from '@/pages/StaffPage'
@@ -31,6 +34,16 @@ export function AppRoutes() {
         <Route element={<DashboardShell />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<DashboardOverviewPage />} />
+          <Route
+            path="/queue"
+            element={
+              <WorkspacePermissionGuard
+                allowedAnyPermissions={QUEUE_OPERATIONS_PERMISSIONS}
+              >
+                <QueuePage />
+              </WorkspacePermissionGuard>
+            }
+          />
           <Route path="/onboarding/register" element={<RegisterBusinessPage />} />
           <Route
             path="/businesses"
