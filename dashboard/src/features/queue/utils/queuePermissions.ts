@@ -1,0 +1,21 @@
+import type { QueuePermission } from '@/types/auth'
+
+export const QUEUE_OPERATIONS_PERMISSIONS: readonly QueuePermission[] = [
+  'MANAGE_SESSIONS',
+  'MANAGE_LANES',
+  'MANAGE_CAPACITY',
+  'REVIEW_REQUESTS',
+  'APPROVE_REQUESTS',
+  'DECLINE_REQUESTS',
+  'CALL_TOKENS',
+  'ISSUE_TOKENS',
+  'SKIP_TOKENS',
+  'CONFIRM_PRESENCE',
+  'ASSIGN_STAFF',
+  'REASSIGN_STAFF',
+  'EXECUTE_SERVICE',
+  'CANCEL_ENTRIES',
+  'CHECK_IN_APPOINTMENTS',
+] as const
+
+export const QUEUE_POLL_INTERVAL_MS = 10_000
