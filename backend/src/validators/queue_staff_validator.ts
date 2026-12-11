@@ -1,4 +1,46 @@
 import * as z from "zod";
+import { QueueEntryStatus } from "../../generated/prisma/enums.js";
+import { paginationQuerySchema } from "./discovery_validator.js";
+
+const queueEntryStatusValues = Object.values(QueueEntryStatus) as [
+  (typeof QueueEntryStatus)[keyof typeof QueueEntryStatus],
+  ...Array<(typeof QueueEntryStatus)[keyof typeof QueueEntryStatus]>,
+];
+
+const parseStatusFilter = (value: unknown): unknown => {
+  if (value === undefined || value === "") {
+    return undefined;
+  }
+  const rawList = Array.isArray(value)
+    ? value.flatMap((entry) =>
+        typeof entry === "string" ? entry.split(",") : [entry],
+      )
+    : typeof value === "string"
+      ? value.split(",")
+      : [value];
+  const normalized = rawList
+    .map((entry) => (typeof entry === "string" ? entry.trim() : entry))
+    .filter((entry) => entry !== "");
+  if (normalized.length === 0) {
+    return undefined;
+  }
+  return Array.from(new Set(normalized));
+};
+
+export const listOperationalQueueEntriesQuerySchema = z
+  .object({
+    page: paginationQuerySchema.shape.page,
+    limit: paginationQuerySchema.shape.limit,
+    status: z.preprocess(
+      parseStatusFilter,
+      z.array(z.enum(queueEntryStatusValues)).min(1).optional(),
+    ),
+    laneId: z.preprocess(
+      (value) => (value === "" ? undefined : value),
+      z.string().uuid().optional(),
+    ),
+  })
+  .strict();
 
 export const queueStaffEntryParamsSchema = z.object({
   branchId: z.string().uuid(),

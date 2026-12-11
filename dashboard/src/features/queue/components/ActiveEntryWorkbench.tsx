@@ -1,28 +1,48 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   ClipboardList,
   Clock,
-  Info,
   Play,
-  Plus,
   SkipForward,
   Ticket,
   Trash2,
   UserCheck,
   UserPlus,
-  X,
 } from 'lucide-react'
 import { Badge, type BadgeTone } from '@/components/common/Badge'
 import { Button } from '@/components/common/Button'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Input } from '@/components/common/Input'
+import type { PaginatedResponse } from '@/types/business'
 import type { ManagedBranchStaff } from '@/types/staff'
-import type { QueueEntryStatus, TrackedQueueEntry } from '@/types/queue'
+import type {
+  OperationalLaneFilterOption,
+  OperationalQueueEntry,
+  QueueEntryStatus,
+} from '@/types/queue'
+
+export type OperationalStatusPreset =
+  | 'ACTIVE'
+  | 'WAITING'
+  | 'CALLED'
+  | 'READY_FOR_SERVICE'
+  | 'IN_SERVICE'
+  | 'PENDING_APPROVAL'
+  | 'TERMINAL'
 
 export interface ActiveEntryWorkbenchProps {
-  branchId: string
-  entries: TrackedQueueEntry[]
+  entries: OperationalQueueEntry[]
+  pagination: PaginatedResponse<OperationalQueueEntry>['pagination'] | undefined
+  isLoading: boolean
+  isError: boolean
+  errorMessage: string | null
+  lanes: OperationalLaneFilterOption[]
+  statusPreset: OperationalStatusPreset
+  selectedLaneId: string
+  page: number
   branchStaff: ManagedBranchStaff[]
   canReadStaffList: boolean
   currentBranchStaffId: string | null
@@ -36,8 +56,9 @@ export interface ActiveEntryWorkbenchProps {
   canExecuteService: boolean
   canCancelEntries: boolean
   busyEntryId: string | null
-  onPinEntry: (entryId: string, status: QueueEntryStatus) => void
-  onDismissEntry: (entryId: string) => void
+  onStatusPresetChange: (preset: OperationalStatusPreset) => void
+  onLaneFilterChange: (laneId: string) => void
+  onPageChange: (nextPage: number) => void
   onIssueToken: (entryId: string) => Promise<void>
   onConfirmPresence: (entryId: string) => Promise<void>
   onSkipEntry: (entryId: string, reason?: string) => Promise<void>
@@ -55,14 +76,27 @@ export interface ActiveEntryWorkbenchProps {
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
+const STATUS_PRESET_OPTIONS: ReadonlyArray<{
+  value: OperationalStatusPreset
+  label: string
+}> = [
+  { value: 'ACTIVE', label: 'Active queue' },
+  { value: 'WAITING', label: 'Waiting' },
+  { value: 'CALLED', label: 'Called' },
+  { value: 'READY_FOR_SERVICE', label: 'Ready' },
+  { value: 'IN_SERVICE', label: 'In service' },
+  { value: 'PENDING_APPROVAL', label: 'Pending' },
+  { value: 'TERMINAL', label: 'Terminal' },
+]
+
 function entryStatusBadge(status: QueueEntryStatus): BadgeTone {
   switch (status) {
-    case 'WAITING':
-      return 'neutral'
+    case 'PENDING_APPROVAL':
     case 'CALLED':
       return 'warning'
+    case 'WAITING':
+      return 'neutral'
     case 'READY_FOR_SERVICE':
-      return 'info'
     case 'IN_SERVICE':
       return 'info'
     case 'COMPLETED':
@@ -98,8 +132,15 @@ function isStaffSelectableForAssignment(staff: ManagedBranchStaff): boolean {
 }
 
 export function ActiveEntryWorkbench({
-  branchId,
   entries,
+  pagination,
+  isLoading,
+  isError,
+  errorMessage,
+  lanes,
+  statusPreset,
+  selectedLaneId,
+  page,
   branchStaff,
   canReadStaffList,
   currentBranchStaffId,
@@ -113,8 +154,9 @@ export function ActiveEntryWorkbench({
   canExecuteService,
   canCancelEntries,
   busyEntryId,
-  onPinEntry,
-  onDismissEntry,
+  onStatusPresetChange,
+  onLaneFilterChange,
+  onPageChange,
   onIssueToken,
   onConfirmPresence,
   onSkipEntry,
@@ -125,26 +167,23 @@ export function ActiveEntryWorkbench({
   onCancelEntry,
 }: ActiveEntryWorkbenchProps) {
   const [nowMs, setNowMs] = useState(() => Date.now())
-  const [pinEntryId, setPinEntryId] = useState('')
-  const [pinStatus, setPinStatus] = useState<QueueEntryStatus>('CALLED')
-  const [pinError, setPinError] = useState<string | null>(null)
 
   const [reasonDialog, setReasonDialog] = useState<{
     mode: 'skip' | 'cancel'
-    entry: TrackedQueueEntry
+    entry: OperationalQueueEntry
   } | null>(null)
   const [reasonInput, setReasonInput] = useState('')
 
   const [assignDialog, setAssignDialog] = useState<{
     mode: 'assign' | 'reassign'
-    entry: TrackedQueueEntry
+    entry: OperationalQueueEntry
   } | null>(null)
   const [selectedStaffId, setSelectedStaffId] = useState('')
   const [reassignReason, setReassignReason] = useState('')
   const [assignError, setAssignError] = useState<string | null>(null)
 
   const hasActiveDeadlines = entries.some(
-    (item) => item.status === 'CALLED' && Boolean(item.responseDeadline),
+    (item) => item.status === 'CALLED' && Boolean(item.timestamps.responseDeadline),
   )
 
   useEffect(() => {
@@ -157,20 +196,7 @@ export function ActiveEntryWorkbench({
     return () => window.clearInterval(timer)
   }, [hasActiveDeadlines])
 
-  const branchEntries = entries.filter((e) => e.branchId === branchId)
   const staffMap = new Map(branchStaff.map((s) => [s.branchStaffId, s]))
-
-  const handlePinSubmit = (event: FormEvent) => {
-    event.preventDefault()
-    setPinError(null)
-    const trimmed = pinEntryId.trim()
-    if (!UUID_REGEX.test(trimmed)) {
-      setPinError('Enter a valid UUID queue entry ID.')
-      return
-    }
-    onPinEntry(trimmed, pinStatus)
-    setPinEntryId('')
-  }
 
   const handleReasonSubmit = async (event: FormEvent) => {
     event.preventDefault()
@@ -179,9 +205,9 @@ export function ActiveEntryWorkbench({
     }
     const trimmed = reasonInput.trim() || undefined
     if (reasonDialog.mode === 'skip') {
-      await onSkipEntry(reasonDialog.entry.entryId, trimmed)
+      await onSkipEntry(reasonDialog.entry.id, trimmed)
     } else {
-      await onCancelEntry(reasonDialog.entry.entryId, trimmed)
+      await onCancelEntry(reasonDialog.entry.id, trimmed)
     }
     setReasonDialog(null)
     setReasonInput('')
@@ -199,10 +225,10 @@ export function ActiveEntryWorkbench({
       return
     }
     if (assignDialog.mode === 'assign') {
-      await onAssignStaff(assignDialog.entry.entryId, staffUuid)
+      await onAssignStaff(assignDialog.entry.id, staffUuid)
     } else {
       await onReassignStaff(
-        assignDialog.entry.entryId,
+        assignDialog.entry.id,
         staffUuid,
         reassignReason.trim() || undefined,
       )
@@ -217,96 +243,111 @@ export function ActiveEntryWorkbench({
         (staff) =>
           isStaffSelectableForAssignment(staff) &&
           (assignDialog.mode === 'assign' ||
-            staff.branchStaffId !== assignDialog.entry.assignedStaffId),
+            staff.branchStaffId !== assignDialog.entry.assignedStaff?.id),
       )
     : []
 
   return (
     <section
-      aria-label="Active queue entries workbench"
+      aria-label="Operational queue entries workbench"
       className="rounded-lg border border-[#E5E7EB] bg-white p-4 space-y-3"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-[#0A0A0B]">
-            Active Entries & Service Execution
-          </h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-semibold text-[#0A0A0B]">
+              Operational Queue Entries
+            </h3>
+            {pagination && (
+              <Badge tone="neutral">{pagination.total} entries</Badge>
+            )}
+          </div>
           <p className="text-xs text-[#6B7280]">
-            Issue tokens, confirm presence, skip or cancel, assign eligible
-            staff, and execute service steps.
+            Server-synced queue entries scoped to your branch permissions. Issue
+            tokens, confirm presence, assign staff, and execute service steps.
           </p>
         </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <div>
+            <label
+              htmlFor="operational-status-filter"
+              className="sr-only"
+            >
+              Filter by status
+            </label>
+            <select
+              id="operational-status-filter"
+              aria-label="Filter by status"
+              value={statusPreset}
+              onChange={(e) =>
+                onStatusPresetChange(e.target.value as OperationalStatusPreset)
+              }
+              className="h-8 rounded-md border border-[#E5E7EB] bg-white px-2.5 text-xs text-[#0A0A0B]"
+            >
+              {STATUS_PRESET_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {lanes.length > 0 && (
+            <div>
+              <label htmlFor="operational-lane-filter" className="sr-only">
+                Filter by lane
+              </label>
+              <select
+                id="operational-lane-filter"
+                aria-label="Filter by lane"
+                value={selectedLaneId}
+                onChange={(e) => onLaneFilterChange(e.target.value)}
+                className="h-8 rounded-md border border-[#E5E7EB] bg-white px-2.5 text-xs text-[#0A0A0B]"
+              >
+                <option value="">All lanes</option>
+                {lanes.map((lane) => (
+                  <option key={lane.id} value={lane.id}>
+                    {lane.name ?? `${lane.kind} Lane`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
       </div>
 
-      <div className="flex items-start gap-2 rounded-md border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs text-[#1E40AF]">
-        <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <p>
-          Backend currently lists only <span className="font-mono">PENDING_APPROVAL</span>{' '}
-          requests and aggregate lane counts. Entries approved, called via{' '}
-          <span className="font-semibold">Call next</span>, checked in from
-          appointments, or pinned by ID appear here for lifecycle actions.
+      {isLoading ? (
+        <p className="py-6 text-center text-xs text-[#6B7280]">
+          Loading operational queue entries…
         </p>
-      </div>
-
-      <form
-        onSubmit={handlePinSubmit}
-        className="flex flex-wrap items-end gap-2 rounded-md border border-[#E5E7EB] bg-[#F8FAFC] p-3"
-      >
-        <div className="min-w-[220px] flex-1">
-          <Input
-            label="Pin queue entry by ID"
-            value={pinEntryId}
-            onChange={(e) => setPinEntryId(e.target.value)}
-            placeholder="Paste queue entry UUID"
-          />
-        </div>
-        <div className="w-44">
-          <label
-            htmlFor="pin-entry-status"
-            className="mb-1 block text-xs font-medium text-[#374151]"
-          >
-            Current status
-          </label>
-          <select
-            id="pin-entry-status"
-            value={pinStatus}
-            onChange={(e) =>
-              setPinStatus(e.target.value as QueueEntryStatus)
-            }
-            className="h-9 w-full rounded-md border border-[#E5E7EB] bg-white px-2.5 text-xs text-[#0A0A0B]"
-          >
-            <option value="WAITING">WAITING</option>
-            <option value="CALLED">CALLED</option>
-            <option value="READY_FOR_SERVICE">READY_FOR_SERVICE</option>
-            <option value="IN_SERVICE">IN_SERVICE</option>
-          </select>
-        </div>
-        <Button type="submit" size="sm" variant="secondary">
-          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          Track entry
-        </Button>
-        {pinError && (
-          <p className="w-full text-xs text-[#DC2626]">{pinError}</p>
-        )}
-      </form>
-
-      {branchEntries.length === 0 ? (
+      ) : isError ? (
+        <p className="rounded-md border border-[#FECACA] bg-[#FEF2F2] px-3 py-2 text-xs text-[#991B1B]">
+          {errorMessage ?? 'Unable to load operational queue entries.'}
+        </p>
+      ) : entries.length === 0 ? (
         <EmptyState
           icon={ClipboardList}
-          title="No tracked operational entries yet"
-          description="Approve a pending request, click Call next on a lane, check in an appointment, or pin an entry ID above."
+          title="No queue entries match the current filters"
+          description="Operational queue entries matching your selected status and lane filters appear here."
         />
       ) : (
         <div className="space-y-2.5">
-          {branchEntries.map((entry) => {
-            const isBusy = busyEntryId === entry.entryId
-            const assignedMember = entry.assignedStaffId
-              ? staffMap.get(entry.assignedStaffId)
+          {entries.map((entry) => {
+            const isBusy = busyEntryId === entry.id
+            const assignedStaffId = entry.assignedStaff?.id ?? null
+            const assignedMember = assignedStaffId
+              ? staffMap.get(assignedStaffId)
               : undefined
+            const assignedDisplay =
+              entry.assignedStaff?.fullName ??
+              assignedMember?.user.fullName ??
+              (assignedStaffId ? assignedStaffId.slice(0, 8) : null)
+
             const canActAsAssignedExecutor =
               hasManagementOversight ||
               (Boolean(currentBranchStaffId) &&
-                entry.assignedStaffId === currentBranchStaffId)
+                assignedStaffId === currentBranchStaffId)
             const canReassignInService =
               hasManagementOversight || isServiceStaffRole
             const isTerminal =
@@ -315,9 +356,14 @@ export function ActiveEntryWorkbench({
               entry.status === 'DECLINED' ||
               entry.status === 'NO_SHOW'
 
+            const totalMinutes = entry.services.reduce(
+              (sum, svc) => sum + svc.durationMinutes,
+              0,
+            )
+
             return (
               <div
-                key={entry.entryId}
+                key={entry.id}
                 className="flex flex-col justify-between gap-3 rounded-lg border border-[#E5E7EB] bg-[#F8FAFC] p-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -335,65 +381,70 @@ export function ActiveEntryWorkbench({
                       <Badge tone={entryStatusBadge(entry.status)}>
                         {entry.status}
                       </Badge>
-                      {entry.laneName && (
-                        <Badge tone="neutral">{entry.laneName}</Badge>
+                      <Badge tone="neutral">{entry.entryType}</Badge>
+                      <Badge tone="neutral">
+                        {entry.lane.name ?? entry.lane.kind}
+                      </Badge>
+                      {entry.appointment && (
+                        <Badge tone="info">
+                          {entry.appointment.bookingNumber}
+                        </Badge>
                       )}
-                      {entry.queuePosition !== undefined &&
-                        entry.queuePosition !== null && (
-                          <Badge tone="info">
-                            Pos #{entry.queuePosition}
-                          </Badge>
-                        )}
-                      {typeof entry.skipCount === 'number' &&
-                        entry.skipCount > 0 && (
-                          <Badge tone="warning">
-                            Skipped {entry.skipCount}x
-                          </Badge>
-                        )}
+                      {entry.queuePosition !== null && (
+                        <Badge tone="info">Pos #{entry.queuePosition}</Badge>
+                      )}
+                      {entry.skipCount > 0 && (
+                        <Badge tone="warning">
+                          Skipped {entry.skipCount}x
+                        </Badge>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-xs text-[#374151]">
-                      {entry.customerName && (
+                      {entry.customer.fullName && (
                         <span className="font-medium text-[#0A0A0B]">
-                          {entry.customerName}
+                          {entry.customer.fullName}
                         </span>
                       )}
                       <span className="font-mono text-[11px] text-[#6B7280]">
-                        ID: {entry.entryId.slice(0, 8)}…
+                        ID: {entry.id.slice(0, 8)}…
                       </span>
-                      {entry.services && entry.services.length > 0 && (
+                      {entry.services.length > 0 && (
                         <span className="text-[#6B7280]">
-                          • {entry.services.map((s) => s.name).join(' + ')}
+                          • {entry.services.map((s) => s.name).join(' + ')} (
+                          {totalMinutes} min)
                         </span>
                       )}
-                      {entry.assignedStaffId && (
+                      {assignedDisplay && (
                         <span className="text-[#1D4ED8]">
-                          • Staff:{' '}
-                          {assignedMember?.user.fullName ??
-                            entry.assignedStaffId.slice(0, 8)}
+                          • Staff: {assignedDisplay}
                         </span>
                       )}
                     </div>
 
-                    {entry.status === 'CALLED' && entry.responseDeadline && (
-                      <p className="inline-flex items-center gap-1 font-mono text-[11px] text-[#B45309]">
-                        <Clock className="h-3 w-3" aria-hidden="true" />
-                        {formatDeadlineRemaining(entry.responseDeadline, nowMs)}
+                    {entry.status === 'CALLED' &&
+                      entry.timestamps.responseDeadline && (
+                        <p className="inline-flex items-center gap-1 font-mono text-[11px] text-[#B45309]">
+                          <Clock className="h-3 w-3" aria-hidden="true" />
+                          {formatDeadlineRemaining(
+                            entry.timestamps.responseDeadline,
+                            nowMs,
+                          )}
+                        </p>
+                      )}
+
+                    {(entry.reasons.cancellationReason ||
+                      entry.reasons.declineReason) && (
+                      <p className="text-[11px] text-[#6B7280]">
+                        Reason:{' '}
+                        {entry.reasons.cancellationReason ??
+                          entry.reasons.declineReason}
                       </p>
                     )}
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onDismissEntry(entry.entryId)}
-                    aria-label={`Dismiss entry ${entry.entryId}`}
-                    className="rounded p-1 text-[#9CA3AF] hover:bg-[#E5E7EB] hover:text-[#374151]"
-                  >
-                    <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
                 </div>
 
-                {!isTerminal && (
+                {!isTerminal && entry.status !== 'PENDING_APPROVAL' && (
                   <div className="flex flex-wrap items-center gap-2 border-t border-[#E5E7EB] pt-2.5">
                     {entry.status === 'WAITING' &&
                       !entry.token &&
@@ -403,7 +454,7 @@ export function ActiveEntryWorkbench({
                           size="sm"
                           variant="primary"
                           isLoading={isBusy}
-                          onClick={() => void onIssueToken(entry.entryId)}
+                          onClick={() => void onIssueToken(entry.id)}
                         >
                           <Ticket className="h-3.5 w-3.5" aria-hidden="true" />
                           Issue token
@@ -423,7 +474,7 @@ export function ActiveEntryWorkbench({
                         size="sm"
                         variant="primary"
                         isLoading={isBusy}
-                        onClick={() => void onConfirmPresence(entry.entryId)}
+                        onClick={() => void onConfirmPresence(entry.id)}
                       >
                         <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
                         Confirm presence
@@ -450,7 +501,7 @@ export function ActiveEntryWorkbench({
                     )}
 
                     {entry.status === 'READY_FOR_SERVICE' &&
-                      !entry.assignedStaffId &&
+                      !assignedStaffId &&
                       canAssignStaff && (
                         <Button
                           type="button"
@@ -473,7 +524,7 @@ export function ActiveEntryWorkbench({
                       )}
 
                     {((entry.status === 'READY_FOR_SERVICE' &&
-                      Boolean(entry.assignedStaffId)) ||
+                      Boolean(assignedStaffId)) ||
                       (entry.status === 'IN_SERVICE' &&
                         canReassignInService)) &&
                       canReassignStaff && (
@@ -499,14 +550,14 @@ export function ActiveEntryWorkbench({
 
                     {entry.status === 'READY_FOR_SERVICE' &&
                       canExecuteService &&
-                      Boolean(entry.assignedStaffId) && (
+                      Boolean(assignedStaffId) && (
                         <Button
                           type="button"
                           size="sm"
                           variant="primary"
                           disabled={!canActAsAssignedExecutor}
                           isLoading={isBusy}
-                          onClick={() => void onStartService(entry.entryId)}
+                          onClick={() => void onStartService(entry.id)}
                         >
                           <Play className="h-3.5 w-3.5" aria-hidden="true" />
                           Start service
@@ -520,7 +571,7 @@ export function ActiveEntryWorkbench({
                         variant="primary"
                         disabled={!canActAsAssignedExecutor}
                         isLoading={isBusy}
-                        onClick={() => void onCompleteService(entry.entryId)}
+                        onClick={() => void onCompleteService(entry.id)}
                       >
                         <CheckCircle2
                           className="h-3.5 w-3.5"
@@ -533,7 +584,7 @@ export function ActiveEntryWorkbench({
                     {(entry.status === 'READY_FOR_SERVICE' ||
                       entry.status === 'IN_SERVICE') &&
                       canExecuteService &&
-                      entry.assignedStaffId &&
+                      Boolean(assignedStaffId) &&
                       !canActAsAssignedExecutor && (
                         <span className="text-[11px] text-[#6B7280]">
                           Assigned to another staff member.
@@ -560,6 +611,36 @@ export function ActiveEntryWorkbench({
               </div>
             )
           })}
+
+          {pagination && pagination.totalPages > 1 && (
+            <div className="flex items-center justify-between border-t border-[#F3F4F6] pt-2.5 text-xs text-[#6B7280]">
+              <span>
+                Page {pagination.page} of {pagination.totalPages}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={page <= 1}
+                  onClick={() => onPageChange(page - 1)}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                  Prev
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!pagination.hasNext}
+                  onClick={() => onPageChange(page + 1)}
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -608,7 +689,7 @@ export function ActiveEntryWorkbench({
               <Button
                 type="submit"
                 variant={reasonDialog.mode === 'cancel' ? 'danger' : 'primary'}
-                isLoading={busyEntryId === reasonDialog.entry.entryId}
+                isLoading={busyEntryId === reasonDialog.entry.id}
               >
                 {reasonDialog.mode === 'skip' ? 'Skip token' : 'Confirm cancel'}
               </Button>
@@ -702,7 +783,7 @@ export function ActiveEntryWorkbench({
               </Button>
               <Button
                 type="submit"
-                isLoading={busyEntryId === assignDialog.entry.entryId}
+                isLoading={busyEntryId === assignDialog.entry.id}
               >
                 {assignDialog.mode === 'assign' ? 'Assign staff' : 'Reassign'}
               </Button>

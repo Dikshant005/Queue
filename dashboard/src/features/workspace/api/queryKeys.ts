@@ -32,6 +32,21 @@ export const workspaceKeys = {
     ['workspace', 'queue-pending-entries', branchId, page] as const,
   queuePendingEntriesPrefix: (branchId: string) =>
     ['workspace', 'queue-pending-entries', branchId] as const,
+  queueOperationalEntries: (
+    branchId: string,
+    filters: { statusKey: string; laneId?: string; page: number; limit: number },
+  ) =>
+    [
+      'workspace',
+      'queue-operational-entries',
+      branchId,
+      filters.statusKey,
+      filters.laneId ?? 'all-lanes',
+      filters.page,
+      filters.limit,
+    ] as const,
+  queueOperationalEntriesPrefix: (branchId: string) =>
+    ['workspace', 'queue-operational-entries', branchId] as const,
   branchAppointments: (branchId: string, page = 1) =>
     ['workspace', 'branch-appointments', branchId, page] as const,
   branchAppointmentsPrefix: (branchId: string) =>

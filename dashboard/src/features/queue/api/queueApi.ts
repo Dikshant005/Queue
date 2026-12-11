@@ -13,6 +13,8 @@ import type {
   DeclineQueueEntryResult,
   IssueQueueTokenResult,
   LaneManagementResult,
+  OperationalQueueEntryFilterParams,
+  OperationalQueueEntryListResponse,
   PendingQueueEntry,
   QueueSessionSummary,
   ReassignStaffResult,
@@ -166,6 +168,25 @@ export const queueApi = {
       params: {
         page: params.page ?? 1,
         limit: params.limit ?? 20,
+      },
+    })
+    return response.data.data
+  },
+
+  async listOperationalEntries(
+    branchId: string,
+    params: OperationalQueueEntryFilterParams = {},
+  ): Promise<OperationalQueueEntryListResponse> {
+    const response = await apiClient.get<
+      DataEnvelope<OperationalQueueEntryListResponse>
+    >(`/staff/branches/${branchId}/queue/operational-entries`, {
+      params: {
+        page: params.page ?? 1,
+        limit: params.limit ?? 20,
+        ...(params.status && params.status.length > 0
+          ? { status: params.status.join(',') }
+          : {}),
+        ...(params.laneId ? { laneId: params.laneId } : {}),
       },
     })
     return response.data.data

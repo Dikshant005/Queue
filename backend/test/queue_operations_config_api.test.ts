@@ -137,7 +137,12 @@ const createBranchFixture = async (
   if (!businessId) {
     businessId = randomUUID();
     await prisma.business.create({
-      data: { id: businessId, name: `${prefix}-${label}-biz`, status: "active" },
+      data: {
+        id: businessId,
+        name: `${prefix}-${label}-biz`,
+        status: "active",
+        verificationStatus: "APPROVED",
+      },
     });
     businessIds.push(businessId);
     ownerUserId = await createUser(`${label}-owner`);

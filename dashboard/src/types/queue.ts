@@ -238,12 +238,12 @@ export interface PendingQueueEntry {
     name: string | null
     kind: QueueOperatingModel
   }
-    session: {
-      id: string
-      status: string
-      openedAt: string | null
-    }
+  session: {
+    id: string
+    status: string
+    openedAt: string | null
   }
+}
 
 export interface ApproveQueueEntryResult {
   id: string
@@ -436,28 +436,79 @@ export interface AppointmentCheckInResult {
   }
 }
 
-export type TrackedEntrySource =
-  | 'APPROVED_REQUEST'
-  | 'CALLED_NEXT'
-  | 'APPOINTMENT_CHECKIN'
-  | 'MANUAL_ENTRY_ID'
-
-export interface TrackedQueueEntry {
-  entryId: string
+export interface OperationalQueueEntry {
+  id: string
   branchId: string
-  source: TrackedEntrySource
+  entryType: QueueEntryType
   status: QueueEntryStatus
-  entryType?: QueueEntryType
-  customerName?: string | null
-  customerPhone?: string | null
-  laneId?: string
-  laneName?: string | null
-  services?: Array<{ branchServiceId: string; name: string }>
+  capacityReserved: boolean
+  skipCount: number
+  waitingSequence: number | null
+  queuePosition: number | null
+  customer: {
+    fullName: string | null
+  }
+  lane: {
+    id: string
+    name: string | null
+    kind: QueueOperatingModel
+  }
+  session: {
+    id: string
+    status: string
+    openedAt: string | null
+  }
   token: QueueTokenData | null
-  calledAt?: string | null
-  responseDeadline?: string | null
-  assignedStaffId?: string | null
-  queuePosition?: number | null
-  skipCount?: number
-  lastUpdatedAt: string
+  services: PendingQueueEntryService[]
+  assignedStaff: {
+    id: string
+    fullName: string | null
+  } | null
+  appointment: {
+    id: string
+    bookingNumber: string
+    appointmentServiceId: string
+  } | null
+  timestamps: {
+    createdAt: string
+    approvedAt: string | null
+    calledAt: string | null
+    responseDeadline: string | null
+    presenceConfirmedAt: string | null
+    assignedAt: string | null
+    serviceStartedAt: string | null
+    completedAt: string | null
+    cancelledAt: string | null
+    declinedAt: string | null
+    noShowAt: string | null
+  }
+  reasons: {
+    declineReason: string | null
+    cancellationReason: string | null
+  }
+}
+
+export interface OperationalLaneFilterOption {
+  id: string
+  name: string | null
+  kind: QueueOperatingModel
+}
+
+export interface OperationalQueueEntryListResponse {
+  items: OperationalQueueEntry[]
+  lanes: OperationalLaneFilterOption[]
+  pagination: {
+    page: number
+    limit: number
+    total: number
+    totalPages: number
+    hasNext: boolean
+  }
+}
+
+export interface OperationalQueueEntryFilterParams {
+  status?: QueueEntryStatus[]
+  laneId?: string
+  page?: number
+  limit?: number
 }

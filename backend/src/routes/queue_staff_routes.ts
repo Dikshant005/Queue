@@ -12,6 +12,7 @@ import {
   getBranchQueueConfigurationRequest,
   getPendingQueueEntries,
   issueQueueEntryTokenRequest,
+  listOperationalQueueEntriesRequest,
   openBranchQueueSessionRequest,
   pauseQueueLaneRequest,
   reassignQueueEntryStaffRequest,
@@ -32,6 +33,11 @@ router.get(
   "/staff/branches/:branchId/queue/entries",
   authMiddleware,
   getPendingQueueEntries,
+);
+router.get(
+  "/staff/branches/:branchId/queue/operational-entries",
+  authMiddleware,
+  listOperationalQueueEntriesRequest,
 );
 router.post(
   "/staff/branches/:branchId/queue/entries/:entryId/approve",

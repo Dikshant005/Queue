@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { CalendarCheck, CheckCircle2 } from 'lucide-react'
+import { CalendarCheck } from 'lucide-react'
 import { Badge } from '@/components/common/Badge'
 import { Button } from '@/components/common/Button'
 import { EmptyState } from '@/components/common/EmptyState'
@@ -18,10 +18,6 @@ export interface AppointmentCheckInPanelProps {
     appointmentId: string,
     appointmentServiceId: string,
   ) => Promise<void>
-  onTrackExistingEntry: (
-    appointment: StaffAppointmentSummary,
-    serviceIndex: number,
-  ) => void
 }
 
 const UUID_REGEX =
@@ -35,7 +31,6 @@ export function AppointmentCheckInPanel({
   dateFilter,
   onDateFilterChange,
   onCheckIn,
-  onTrackExistingEntry,
 }: AppointmentCheckInPanelProps) {
   const [manualAppointmentId, setManualAppointmentId] = useState('')
   const [manualServiceId, setManualServiceId] = useState('')
@@ -135,7 +130,7 @@ export function AppointmentCheckInPanel({
                 </div>
 
                 <div className="space-y-1.5">
-                  {apt.services.map((svc, idx) => {
+                  {apt.services.map((svc) => {
                     const actionKey = `${apt.id}:${svc.id}`
                     return (
                       <div
@@ -162,19 +157,8 @@ export function AppointmentCheckInPanel({
                           )}
                         </div>
 
-                        {svc.checkedIn && svc.checkIn ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => onTrackExistingEntry(apt, idx)}
-                          >
-                            <CheckCircle2
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                            Track entry
-                          </Button>
+                        {svc.checkedIn ? (
+                          <Badge tone="success">Checked in</Badge>
                         ) : (
                           <Button
                             type="button"

@@ -4,6 +4,7 @@ import { QUEUE_POLL_INTERVAL_MS } from '@/features/queue/utils/queuePermissions'
 import { workspaceKeys } from '@/features/workspace/api/queryKeys'
 import { ApiError } from '@/lib/api/errors'
 import type {
+  OperationalQueueEntryFilterParams,
   UpdateBranchQueueConfigurationPayload,
   UpdateBranchServiceQueueStatusPayload,
   UpdateQueueLaneCapacityPayload,
@@ -58,6 +59,39 @@ export function usePendingQueueEntriesQuery(
   })
 }
 
+export function useOperationalQueueEntriesQuery(
+  branchId: string | null,
+  params: OperationalQueueEntryFilterParams = {},
+  options: { enabled?: boolean; autoRefresh?: boolean } = {},
+) {
+  const { enabled = true, autoRefresh = true } = options
+  const page = params.page ?? 1
+  const limit = params.limit ?? 20
+  const statusKey =
+    params.status && params.status.length > 0
+      ? [...params.status].sort().join(',')
+      : 'default-active'
+
+  return useQuery({
+    queryKey: workspaceKeys.queueOperationalEntries(branchId ?? 'none', {
+      statusKey,
+      laneId: params.laneId,
+      page,
+      limit,
+    }),
+    queryFn: () =>
+      queueApi.listOperationalEntries(branchId!, {
+        status: params.status,
+        laneId: params.laneId,
+        page,
+        limit,
+      }),
+    enabled: Boolean(branchId) && enabled,
+    refetchInterval: autoRefresh ? QUEUE_POLL_INTERVAL_MS : false,
+    refetchIntervalInBackground: false,
+  })
+}
+
 export function useConfirmedAppointmentsQuery(
   branchId: string | null,
   page = 1,
@@ -86,6 +120,9 @@ function useInvalidateBranchQueue() {
       }),
       queryClient.invalidateQueries({
         queryKey: workspaceKeys.queuePendingEntriesPrefix(branchId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.queueOperationalEntriesPrefix(branchId),
       }),
       queryClient.invalidateQueries({
         queryKey: workspaceKeys.branchAppointmentsPrefix(branchId),

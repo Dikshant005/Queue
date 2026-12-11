@@ -2,6 +2,10 @@ import type { Request, Response } from "express";
 import type { ZodType } from "zod";
 import { QueuePermission } from "../../generated/prisma/enums.js";
 import { listPendingQueueEntries } from "../services/pending_queue_entries_service.js";
+import {
+  listOperationalBranchQueueEntries,
+  queueEntryDiscoveryPermissions,
+} from "../services/queue_entry_discovery_service.js";
 import { resolveBranchStaffAuthorization } from "../services/branch_staff_authorization_service.js";
 import {
   approveQueueEntry,
@@ -46,6 +50,7 @@ import {
   cancelQueueEntryBodySchema,
   checkInAppointmentServiceBodySchema,
   declineQueueEntryBodySchema,
+  listOperationalQueueEntriesQuerySchema,
   optionalReasonBodySchema,
   queueAppointmentCheckInParamsSchema,
   queueStaffBranchServiceParamsSchema,
@@ -123,6 +128,49 @@ export const getPendingQueueEntries = async (req: Request, res: Response) => {
       pagination: result.pagination,
     },
   });
+};
+
+export const listOperationalQueueEntriesRequest = async (
+  req: Request,
+  res: Response,
+) => {
+  if (!req.userId) {
+    return res.status(401).json({ status: "UNAUTHORIZED" });
+  }
+
+  const params = parse(branchIdParamsSchema, req.params, res);
+  if (!params) return;
+
+  const query = parse(listOperationalQueueEntriesQuerySchema, req.query, res);
+  if (!query) return;
+
+  const authorization = await resolveBranchStaffAuthorization(
+    req.userId,
+    params.branchId,
+  );
+  if (authorization.status === "BRANCH_NOT_FOUND") {
+    return res.status(404).json({ status: "BRANCH_NOT_FOUND" });
+  }
+  if (authorization.status === "STAFF_MEMBERSHIP_REQUIRED") {
+    return res.status(403).json({ status: "STAFF_MEMBERSHIP_REQUIRED" });
+  }
+  const hasDiscoveryAccess = queueEntryDiscoveryPermissions.some((permission) =>
+    authorization.permissions.has(permission),
+  );
+  if (!hasDiscoveryAccess) {
+    return res.status(403).json({ status: "INSUFFICIENT_PERMISSION" });
+  }
+
+  const result = await listOperationalBranchQueueEntries(
+    params.branchId,
+    authorization,
+    query,
+  );
+  if (result.status === "LANE_NOT_FOUND") {
+    return res.status(404).json({ status: "LANE_NOT_FOUND" });
+  }
+
+  return res.status(200).json({ data: result.data });
 };
 
 const reviewStatusCodes = {

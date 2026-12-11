@@ -150,7 +150,12 @@ const createFixture = async (
   );
 
   await prisma.business.create({
-    data: { id: businessId, name: `${prefix}-${label}-business` },
+    data: {
+      id: businessId,
+      name: `${prefix}-${label}-business`,
+      status: "active",
+      verificationStatus: "APPROVED",
+    },
   });
   await prisma.branch.create({
     data: {

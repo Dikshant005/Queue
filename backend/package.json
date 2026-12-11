@@ -12,6 +12,7 @@
     "test:queue-information": "tsx --test test/queue_information_api.test.ts",
     "test:queue-submission": "tsx --test test/queue_submission_api.test.ts",
     "test:queue-staff": "tsx --test test/queue_staff_api.test.ts",
+    "test:queue-discovery": "tsx --test test/queue_entry_discovery_api.test.ts",
     "test:queue-approval": "tsx --test test/queue_approval_api.test.ts",
     "test:queue-lifecycle": "tsx --test test/queue_token_lifecycle_api.test.ts",
     "test:queue-execution": "tsx --test test/queue_service_execution_api.test.ts",

@@ -6,7 +6,10 @@ import {
   useBranchesQuery,
   useBranchServicesQuery,
 } from '@/features/business/hooks/useBusinessSetupQueries'
-import { ActiveEntryWorkbench } from '@/features/queue/components/ActiveEntryWorkbench'
+import {
+  ActiveEntryWorkbench,
+  type OperationalStatusPreset,
+} from '@/features/queue/components/ActiveEntryWorkbench'
 import { AppointmentCheckInPanel } from '@/features/queue/components/AppointmentCheckInPanel'
 import { LaneOperationsGrid } from '@/features/queue/components/LaneOperationsGrid'
 import { PendingRequestsPanel } from '@/features/queue/components/PendingRequestsPanel'
@@ -25,6 +28,7 @@ import {
   useDeclineQueueEntryMutation,
   useIssueTokenMutation,
   useLanePauseMutation,
+  useOperationalQueueEntriesQuery,
   usePendingQueueEntriesQuery,
   usePublicBranchQueueQuery,
   useReassignQueueStaffMutation,
@@ -42,10 +46,21 @@ import { ApiError } from '@/lib/api/errors'
 import type {
   PendingQueueEntry,
   QueueEntryStatus,
-  StaffAppointmentSummary,
-  TrackedQueueEntry,
   UpdateBranchQueueConfigurationPayload,
 } from '@/types/queue'
+
+const OPERATIONAL_STATUS_MAP: Record<
+  OperationalStatusPreset,
+  QueueEntryStatus[]
+> = {
+  ACTIVE: ['WAITING', 'CALLED', 'READY_FOR_SERVICE', 'IN_SERVICE'],
+  WAITING: ['WAITING'],
+  CALLED: ['CALLED'],
+  READY_FOR_SERVICE: ['READY_FOR_SERVICE'],
+  IN_SERVICE: ['IN_SERVICE'],
+  PENDING_APPROVAL: ['PENDING_APPROVAL'],
+  TERMINAL: ['COMPLETED', 'CANCELLED', 'DECLINED', 'NO_SHOW'],
+}
 
 function extractErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -106,6 +121,10 @@ function BranchQueueWorkspace({
 
   const [autoRefresh, setAutoRefresh] = useState(true)
   const [pendingPage, setPendingPage] = useState(1)
+  const [statusPreset, setStatusPreset] =
+    useState<OperationalStatusPreset>('ACTIVE')
+  const [selectedLaneId, setSelectedLaneId] = useState('')
+  const [operationalPage, setOperationalPage] = useState(1)
   const [appointmentDate, setAppointmentDate] = useState('')
   const [showConfigModal, setShowConfigModal] = useState(false)
   const [configModalVersion, setConfigModalVersion] = useState(0)
@@ -118,7 +137,6 @@ function BranchQueueWorkspace({
   const [reviewingEntryId, setReviewingEntryId] = useState<string | null>(null)
   const [busyEntryId, setBusyEntryId] = useState<string | null>(null)
   const [checkingInKey, setCheckingInKey] = useState<string | null>(null)
-  const [trackedEntries, setTrackedEntries] = useState<TrackedQueueEntry[]>([])
 
   const configQuery = useBranchQueueConfigurationQuery(branchId, {
     enabled: canReadConfig,
@@ -132,6 +150,19 @@ function BranchQueueWorkspace({
     enabled: canReviewRequests,
     autoRefresh,
   })
+  const operationalQuery = useOperationalQueueEntriesQuery(
+    branchId,
+    {
+      status: OPERATIONAL_STATUS_MAP[statusPreset],
+      laneId: selectedLaneId || undefined,
+      page: operationalPage,
+      limit: 20,
+    },
+    {
+      enabled: true,
+      autoRefresh,
+    },
+  )
   const appointmentsQuery = useConfirmedAppointmentsQuery(branchId, 1, {
     enabled: canCheckInAppointments && canManageAppointments,
     autoRefresh,
@@ -168,39 +199,12 @@ function BranchQueueWorkspace({
   const cancelEntryMutation = useCancelQueueEntryMutation(branchId)
   const checkInMutation = useAppointmentCheckInMutation(branchId)
 
-  const upsertTrackedEntry = (
-    entryId: string,
-    patch: Partial<TrackedQueueEntry> & {
-      status: QueueEntryStatus
-      source?: TrackedQueueEntry['source']
-    },
-  ) => {
-    setTrackedEntries((prev) => {
-      const existing = prev.find((item) => item.entryId === entryId)
-      const nowIso = new Date().toISOString()
-      const nextItem: TrackedQueueEntry = existing
-        ? {
-            ...existing,
-            ...patch,
-            lastUpdatedAt: nowIso,
-          }
-        : {
-            entryId,
-            branchId,
-            source: patch.source ?? 'MANUAL_ENTRY_ID',
-            token: null,
-            ...patch,
-            lastUpdatedAt: nowIso,
-          }
-      return [nextItem, ...prev.filter((item) => item.entryId !== entryId)]
-    })
-  }
-
   const latestDataUpdatedAt = useMemo(() => {
     const timestamps = [
       configQuery.dataUpdatedAt,
       publicQuery.dataUpdatedAt,
       pendingQuery.dataUpdatedAt,
+      operationalQuery.dataUpdatedAt,
       appointmentsQuery.dataUpdatedAt,
     ].filter((t) => t > 0)
     if (timestamps.length === 0) {
@@ -211,12 +215,14 @@ function BranchQueueWorkspace({
     configQuery.dataUpdatedAt,
     publicQuery.dataUpdatedAt,
     pendingQuery.dataUpdatedAt,
+    operationalQuery.dataUpdatedAt,
     appointmentsQuery.dataUpdatedAt,
   ])
 
   const handleRefreshAll = () => {
     if (canReadConfig) void configQuery.refetch()
     void publicQuery.refetch()
+    void operationalQuery.refetch()
     if (canReviewRequests) void pendingQuery.refetch()
     if (canCheckInAppointments && canManageAppointments) {
       void appointmentsQuery.refetch()
@@ -289,15 +295,6 @@ function BranchQueueWorkspace({
     setCallingLaneId(laneId)
     try {
       const result = await callNextMutation.mutateAsync(laneId)
-      upsertTrackedEntry(result.entry.id, {
-        source: 'CALLED_NEXT',
-        status: 'CALLED',
-        laneId: result.lane.id,
-        laneName: result.lane.name,
-        token: result.token,
-        calledAt: result.calledAt,
-        responseDeadline: result.responseDeadline,
-      })
       showToast({
         title: `Called token ${result.token.display}`,
         description: `Presence deadline set in ${result.lane.name ?? 'lane'}.`,
@@ -390,20 +387,6 @@ function BranchQueueWorkspace({
     setReviewingEntryId(entry.id)
     try {
       const result = await approveMutation.mutateAsync(entry.id)
-      upsertTrackedEntry(entry.id, {
-        source: 'APPROVED_REQUEST',
-        status: 'WAITING',
-        entryType: entry.entryType,
-        customerName: entry.customer.fullName || entry.customer.phone,
-        customerPhone: entry.customer.phone,
-        laneId: entry.lane.id,
-        laneName: entry.lane.name,
-        services: entry.services.map((s) => ({
-          branchServiceId: s.branchServiceId,
-          name: s.name,
-        })),
-        token: null,
-      })
       showToast({
         title: 'Request approved',
         description: `Moved to WAITING (${result.reservedCount} reserved). Issue a token next.`,
@@ -440,12 +423,6 @@ function BranchQueueWorkspace({
     setBusyEntryId(entryId)
     try {
       const result = await issueTokenMutation.mutateAsync(entryId)
-      upsertTrackedEntry(entryId, {
-        status: 'WAITING',
-        token: result.token,
-        laneId: result.lane.id,
-        laneName: result.lane.name,
-      })
       showToast({
         title: `Issued token ${result.token.display}`,
         tone: 'success',
@@ -465,10 +442,6 @@ function BranchQueueWorkspace({
     setBusyEntryId(entryId)
     try {
       const result = await confirmPresenceMutation.mutateAsync(entryId)
-      upsertTrackedEntry(entryId, {
-        status: 'READY_FOR_SERVICE',
-        token: result.token,
-      })
       showToast({
         title: `Presence confirmed for ${result.token.display}`,
         tone: 'success',
@@ -488,15 +461,6 @@ function BranchQueueWorkspace({
     setBusyEntryId(entryId)
     try {
       const result = await skipMutation.mutateAsync({ entryId, reason })
-      const current = trackedEntries.find((item) => item.entryId === entryId)
-      upsertTrackedEntry(entryId, {
-        status: 'WAITING',
-        token: result.token,
-        queuePosition: result.queuePosition,
-        skipCount: (current?.skipCount ?? 0) + 1,
-        calledAt: null,
-        responseDeadline: null,
-      })
       showToast({
         title: `Token ${result.token.display} skipped`,
         description: `Returned to WAITING (position #${result.queuePosition}).`,
@@ -517,11 +481,6 @@ function BranchQueueWorkspace({
     setBusyEntryId(entryId)
     try {
       const result = await assignStaffMutation.mutateAsync({ entryId, staffId })
-      upsertTrackedEntry(entryId, {
-        status: result.entry.status,
-        assignedStaffId: result.entry.assignedStaffId,
-        token: result.token,
-      })
       showToast({
         title: `Assigned staff for ${result.token.display}`,
         tone: 'success',
@@ -549,11 +508,6 @@ function BranchQueueWorkspace({
         staffId,
         reason,
       })
-      upsertTrackedEntry(entryId, {
-        status: result.entry.status,
-        assignedStaffId: result.entry.assignedStaffId,
-        token: result.token,
-      })
       showToast({
         title: `Reassigned staff for ${result.token.display}`,
         tone: 'success',
@@ -573,11 +527,6 @@ function BranchQueueWorkspace({
     setBusyEntryId(entryId)
     try {
       const result = await startServiceMutation.mutateAsync(entryId)
-      upsertTrackedEntry(entryId, {
-        status: 'IN_SERVICE',
-        assignedStaffId: result.entry.assignedStaffId,
-        token: result.token,
-      })
       showToast({
         title: `Started service for ${result.token.display}`,
         tone: 'success',
@@ -597,11 +546,6 @@ function BranchQueueWorkspace({
     setBusyEntryId(entryId)
     try {
       const result = await completeServiceMutation.mutateAsync(entryId)
-      upsertTrackedEntry(entryId, {
-        status: 'COMPLETED',
-        assignedStaffId: result.entry.assignedStaffId,
-        token: result.token,
-      })
       showToast({
         title: `Completed service for ${result.token.display}`,
         description: `Lane reserved count now ${result.reservedCount}.`,
@@ -621,11 +565,7 @@ function BranchQueueWorkspace({
   const handleCancelEntry = async (entryId: string, reason?: string) => {
     setBusyEntryId(entryId)
     try {
-      const result = await cancelEntryMutation.mutateAsync({ entryId, reason })
-      upsertTrackedEntry(entryId, {
-        status: 'CANCELLED',
-        token: result.token,
-      })
+      await cancelEntryMutation.mutateAsync({ entryId, reason })
       showToast({
         title: 'Queue entry cancelled',
         tone: 'info',
@@ -652,22 +592,6 @@ function BranchQueueWorkspace({
         appointmentId,
         appointmentServiceId,
       })
-      upsertTrackedEntry(result.entry.id, {
-        source: 'APPOINTMENT_CHECKIN',
-        status: result.entry.status as QueueEntryStatus,
-        entryType: 'APPOINTMENT_SERVICE',
-        customerName: result.appointment.bookingNumber,
-        laneId: result.lane.id,
-        laneName: result.lane.name,
-        services: [
-          {
-            branchServiceId: result.entry.service.branchServiceId,
-            name: result.entry.service.name,
-          },
-        ],
-        token: result.token,
-        queuePosition: result.entry.queuePosition,
-      })
       showToast({
         title: result.token
           ? `Checked in — Token ${result.token.display}`
@@ -685,32 +609,11 @@ function BranchQueueWorkspace({
     }
   }
 
-  const handleTrackExistingAppointmentEntry = (
-    apt: StaffAppointmentSummary,
-    serviceIndex: number,
-  ) => {
-    const svc = apt.services[serviceIndex]
-    if (!svc?.checkIn) {
-      return
-    }
-    upsertTrackedEntry(svc.checkIn.queueEntryId, {
-      source: 'APPOINTMENT_CHECKIN',
-      status: svc.checkIn.status,
-      entryType: svc.checkIn.entryType,
-      customerName:
-        apt.customer.fullName || apt.customer.phone || apt.bookingNumber,
-      customerPhone: apt.customer.phone,
-      laneId: svc.checkIn.queueLaneId,
-      services: [{ branchServiceId: svc.branchServiceId, name: svc.name }],
-      assignedStaffId: svc.checkIn.assignedStaffId,
-      token: svc.checkIn.token,
-    })
-  }
-
   const isAnyFetching =
     configQuery.isFetching ||
     publicQuery.isFetching ||
     pendingQuery.isFetching ||
+    operationalQuery.isFetching ||
     appointmentsQuery.isFetching
 
   return (
@@ -784,8 +687,19 @@ function BranchQueueWorkspace({
       )}
 
       <ActiveEntryWorkbench
-        branchId={branchId}
-        entries={trackedEntries}
+        entries={operationalQuery.data?.items ?? []}
+        pagination={operationalQuery.data?.pagination}
+        isLoading={operationalQuery.isLoading}
+        isError={operationalQuery.isError}
+        errorMessage={
+          operationalQuery.isError
+            ? extractErrorMessage(operationalQuery.error)
+            : null
+        }
+        lanes={operationalQuery.data?.lanes ?? []}
+        statusPreset={statusPreset}
+        selectedLaneId={selectedLaneId}
+        page={operationalPage}
         branchStaff={branchStaffQuery.data?.items ?? []}
         canReadStaffList={canReadStaffList && !branchStaffQuery.isError}
         currentBranchStaffId={currentBranchStaffId}
@@ -799,18 +713,15 @@ function BranchQueueWorkspace({
         canExecuteService={canExecuteService}
         canCancelEntries={canCancelEntries}
         busyEntryId={busyEntryId}
-        onPinEntry={(entryId, status) =>
-          upsertTrackedEntry(entryId, {
-            source: 'MANUAL_ENTRY_ID',
-            status,
-            token: null,
-          })
-        }
-        onDismissEntry={(entryId) =>
-          setTrackedEntries((prev) =>
-            prev.filter((item) => item.entryId !== entryId),
-          )
-        }
+        onStatusPresetChange={(nextPreset) => {
+          setStatusPreset(nextPreset)
+          setOperationalPage(1)
+        }}
+        onLaneFilterChange={(nextLaneId) => {
+          setSelectedLaneId(nextLaneId)
+          setOperationalPage(1)
+        }}
+        onPageChange={setOperationalPage}
         onIssueToken={handleIssueToken}
         onConfirmPresence={handleConfirmPresence}
         onSkipEntry={handleSkipEntry}
@@ -830,7 +741,6 @@ function BranchQueueWorkspace({
           dateFilter={appointmentDate}
           onDateFilterChange={setAppointmentDate}
           onCheckIn={handleAppointmentCheckIn}
-          onTrackExistingEntry={handleTrackExistingAppointmentEntry}
         />
       )}
 

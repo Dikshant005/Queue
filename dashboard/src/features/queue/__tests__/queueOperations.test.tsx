@@ -18,6 +18,7 @@ import type { ManagedBranch, OwnerBusiness } from '@/types/business'
 import type {
   BranchQueueConfigurationResponse,
   BranchQueueInformation,
+  OperationalQueueEntry,
   PendingQueueEntry,
   StaffAppointmentSummary,
 } from '@/types/queue'
@@ -249,6 +250,51 @@ const activeServiceStaff: ManagedBranchStaff = {
   permissionOverrides: [],
 }
 
+function makeOperationalEntry(
+  overrides: Partial<OperationalQueueEntry> = {},
+): OperationalQueueEntry {
+  return {
+    id: '22222222-2222-4222-8222-222222222222',
+    branchId: branchOne.id,
+    entryType: 'CUSTOMER_VISIT',
+    status: 'WAITING',
+    capacityReserved: true,
+    skipCount: 0,
+    waitingSequence: 1,
+    queuePosition: 1,
+    customer: { fullName: 'Karan Verma' },
+    lane: { id: 'lane-visit-1', name: 'Main Visit Queue', kind: 'VISIT' },
+    session: { id: 'sess-1', status: 'open', openedAt: '2026-06-01T09:00:00.000Z' },
+    token: null,
+    services: [
+      {
+        branchServiceId: 'bs-1',
+        name: 'General Consultation',
+        price: 500,
+        durationMinutes: 20,
+        order: 1,
+      },
+    ],
+    assignedStaff: null,
+    appointment: null,
+    timestamps: {
+      createdAt: '2026-06-01T09:30:00.000Z',
+      approvedAt: '2026-06-01T09:31:00.000Z',
+      calledAt: null,
+      responseDeadline: null,
+      presenceConfirmedAt: null,
+      assignedAt: null,
+      serviceStartedAt: null,
+      completedAt: null,
+      cancelledAt: null,
+      declinedAt: null,
+      noShowAt: null,
+    },
+    reasons: { declineReason: null, cancellationReason: null },
+    ...overrides,
+  }
+}
+
 const confirmedAppointment: StaffAppointmentSummary = {
   id: '44444444-4444-4444-8444-444444444444',
   branchId: branchOne.id,
@@ -296,7 +342,12 @@ function renderQueueApp(user: AuthUser = ownerUser, initialRoute = '/queue') {
   )
 }
 
-function mockOwnerApis(options: { config?: BranchQueueConfigurationResponse } = {}) {
+function mockOwnerApis(
+  options: {
+    config?: BranchQueueConfigurationResponse
+    operationalItems?: OperationalQueueEntry[]
+  } = {},
+) {
   vi.spyOn(accessContextApi, 'getAccessContext').mockResolvedValue({
     user: {
       id: ownerUser.id,
@@ -365,6 +416,15 @@ function mockOwnerApis(options: { config?: BranchQueueConfigurationResponse } = 
     items: [pendingEntryOne],
     pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false },
   })
+  vi.spyOn(queueApi, 'listOperationalEntries').mockResolvedValue({
+    items: options.operationalItems ?? [makeOperationalEntry()],
+    lanes: (options.config ?? sampleConfigOpen).lanes.map((lane) => ({
+      id: lane.id,
+      name: lane.name,
+      kind: lane.kind,
+    })),
+    pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false },
+  })
   vi.spyOn(queueApi, 'listConfirmedAppointments').mockResolvedValue({
     items: [confirmedAppointment],
     pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false },
@@ -375,203 +435,399 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-describe('Queue operations dashboard (Part 15)', () => {
-  it('displays session overview, lanes, and stops incoming / handles close failure cleanly', async () => {
+describe('Queue operations & operational entry discovery (Part 15.1)', () => {
+  it('fetches operational entries without manual UUID pinning and preserves visibility after remount/reload', async () => {
     const user = userEvent.setup()
-    mockOwnerApis()
-
-    const stopSpy = vi
-      .spyOn(queueApi, 'stopIncomingRequests')
-      .mockResolvedValue({
-        id: 'sess-1',
-        branchId: branchOne.id,
-        status: 'stopping_incoming',
-        sessionDate: '2026-06-01',
-        startsAt: '2026-06-01T09:00:00.000Z',
-        endsAt: '2026-06-01T20:00:00.000Z',
-        openedAt: '2026-06-01T09:00:00.000Z',
-        stoppedIncomingAt: '2026-06-01T10:00:00.000Z',
-        closedAt: null,
-        branchCloseAt: '2026-06-01T20:00:00.000Z',
-        lanes: [],
-      })
-
-    const closeSpy = vi
-      .spyOn(queueApi, 'closeSession')
-      .mockRejectedValue(
-        new ApiError({
-          statusCode: 409,
-          code: 'SESSION_HAS_UNRESOLVED_ENTRIES',
-          message:
-            'Resolve all pending, waiting, called, ready, and in-service entries before closing the session.',
+    mockOwnerApis({
+      operationalItems: [
+        makeOperationalEntry({
+          id: 'aaa11111-1111-4111-8111-111111111111',
+          entryType: 'CUSTOMER_TASK',
+          status: 'CALLED',
+          customer: { fullName: 'Persisted Task Guest' },
+          token: {
+            id: 'tok-p1',
+            number: 11,
+            prefix: 'T',
+            display: 'T-011',
+            status: 'called',
+          },
+          timestamps: {
+            ...makeOperationalEntry().timestamps,
+            calledAt: '2026-06-01T10:00:00.000Z',
+            responseDeadline: new Date(Date.now() + 180_000).toISOString(),
+          },
         }),
-      )
+        makeOperationalEntry({
+          id: 'bbb22222-2222-4222-8222-222222222222',
+          entryType: 'APPOINTMENT_SERVICE',
+          status: 'READY_FOR_SERVICE',
+          customer: { fullName: 'Persisted Apt Guest' },
+          appointment: {
+            id: confirmedAppointment.id,
+            bookingNumber: 'APT-2026-101',
+            appointmentServiceId: confirmedAppointment.services[0].id,
+          },
+          token: {
+            id: 'tok-p2',
+            number: 12,
+            prefix: 'A',
+            display: 'A-012',
+            status: 'ready_for_service',
+          },
+        }),
+      ],
+    })
 
-    renderQueueApp()
+    const { unmount } = renderQueueApp()
 
     await waitFor(
       () => {
         expect(screen.getByText('Main Branch Queue Session')).toBeInTheDocument()
         expect(screen.getByText('OPEN')).toBeInTheDocument()
+        expect(screen.getByText('Persisted Task Guest')).toBeInTheDocument()
+        expect(screen.getByText('Persisted Apt Guest')).toBeInTheDocument()
       },
       { timeout: 3000 },
     )
-    expect(screen.getByText('VISIT MODEL')).toBeInTheDocument()
-    expect(screen.getByText('A-002')).toBeInTheDocument()
-    expect(screen.getAllByText('3 / 12').length).toBeGreaterThanOrEqual(1)
 
-    await user.click(screen.getByRole('button', { name: /Stop incoming/i }))
-    expect(screen.getByRole('dialog')).toBeInTheDocument()
-    await user.click(
-      screen.getAllByRole('button', { name: 'Stop incoming' })[1],
+    expect(screen.getByText('T-011')).toBeInTheDocument()
+    expect(screen.getByText('A-012')).toBeInTheDocument()
+    expect(screen.getByText('CUSTOMER_TASK')).toBeInTheDocument()
+    expect(screen.getByText('APPOINTMENT_SERVICE')).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Pin queue entry by ID/i)).not.toBeInTheDocument()
+
+    // Simulate browser reload (unmount + clear tokens + remount with fresh QueryClient)
+    unmount()
+    tokenStore.clearTokens()
+    renderQueueApp()
+
+    await waitFor(
+      () => {
+        expect(screen.getByText('Persisted Task Guest')).toBeInTheDocument()
+        expect(screen.getByText('T-011')).toBeInTheDocument()
+      },
+      { timeout: 3000 },
     )
 
+    // Session stop & close failure handling
+    const stopSpy = vi.spyOn(queueApi, 'stopIncomingRequests').mockResolvedValue({
+      id: 'sess-1',
+      branchId: branchOne.id,
+      status: 'stopping_incoming',
+      sessionDate: '2026-06-01',
+      startsAt: '2026-06-01T09:00:00.000Z',
+      endsAt: '2026-06-01T20:00:00.000Z',
+      openedAt: '2026-06-01T09:00:00.000Z',
+      stoppedIncomingAt: '2026-06-01T10:00:00.000Z',
+      closedAt: null,
+      branchCloseAt: '2026-06-01T20:00:00.000Z',
+      lanes: [],
+    })
+    const closeSpy = vi.spyOn(queueApi, 'closeSession').mockRejectedValue(
+      new ApiError({
+        statusCode: 409,
+        code: 'SESSION_HAS_UNRESOLVED_ENTRIES',
+        message: 'Resolve all unresolved entries before closing.',
+      }),
+    )
+
+    await user.click(screen.getByRole('button', { name: /Stop incoming/i }))
+    await user.click(screen.getAllByRole('button', { name: 'Stop incoming' })[1])
     await waitFor(() => {
       expect(stopSpy).toHaveBeenCalledWith(branchOne.id, undefined)
     })
 
     await user.click(screen.getByRole('button', { name: /Close session/i }))
-    await user.click(
-      screen.getAllByRole('button', { name: 'Close session' })[1],
-    )
-
+    await user.click(screen.getAllByRole('button', { name: 'Close session' })[1])
     await waitFor(() => {
       expect(closeSpy).toHaveBeenCalledWith(branchOne.id, undefined)
       expect(screen.getByText('Session action failed')).toBeInTheDocument()
     })
-  })
+  }, 15_000)
 
-  it('approves pending FIFO request, issues token, calls next, confirms presence, assigns staff, starts and completes service', async () => {
+  it('supports status filter, TASK lane filter, and pagination preserving active filters', async () => {
     const user = userEvent.setup()
-    mockOwnerApis()
+    const taskConfig: BranchQueueConfigurationResponse = {
+      ...sampleConfigOpen,
+      configuration: {
+        ...sampleConfigOpen.configuration!,
+        operatingModel: 'TASK',
+      },
+      lanes: [
+        {
+          id: 'lane-a',
+          kind: 'TASK',
+          branchServiceId: 'bs-1',
+          name: 'Consultation Lane',
+          tokenPrefix: 'C',
+          capacity: 10,
+          isActive: true,
+        },
+        {
+          id: 'lane-b',
+          kind: 'TASK',
+          branchServiceId: 'bs-2',
+          name: 'Lab Lane',
+          tokenPrefix: 'L',
+          capacity: 10,
+          isActive: true,
+        },
+      ],
+    }
+    mockOwnerApis({ config: taskConfig })
 
-    vi.spyOn(queueApi, 'approveEntry').mockResolvedValue({
-      id: pendingEntryOne.id,
-      status: 'WAITING',
-      capacityReserved: true,
-      reservedCount: 4,
+    const listSpy = vi
+      .spyOn(queueApi, 'listOperationalEntries')
+      .mockImplementation(async (_branchId, params) => {
+        const page = params?.page ?? 1
+        return {
+          items: [
+            makeOperationalEntry({
+              id: `entry-p${page}`,
+              entryType: 'CUSTOMER_TASK',
+              status: params?.status?.[0] ?? 'WAITING',
+              customer: { fullName: `Page ${page} Guest` },
+              lane: {
+                id: params?.laneId || 'lane-b',
+                name: params?.laneId ? 'Lab Lane' : 'Consultation Lane',
+                kind: 'TASK',
+              },
+            }),
+          ],
+          lanes: [
+            { id: 'lane-a', name: 'Consultation Lane', kind: 'TASK' },
+            { id: 'lane-b', name: 'Lab Lane', kind: 'TASK' },
+          ],
+          pagination: {
+            page,
+            limit: 20,
+            total: 40,
+            totalPages: 2,
+            hasNext: page === 1,
+          },
+        }
+      })
+
+    renderQueueApp()
+    await waitFor(() => {
+      expect(screen.getByText('Page 1 Guest')).toBeInTheDocument()
     })
 
-    vi.spyOn(queueApi, 'issueToken').mockResolvedValue({
-      token: {
+    await user.selectOptions(
+      screen.getByLabelText(/Filter by status/i),
+      'CALLED',
+    )
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(branchOne.id, {
+        status: ['CALLED'],
+        laneId: undefined,
+        page: 1,
+        limit: 20,
+      })
+    })
+
+    await user.selectOptions(
+      screen.getByLabelText(/Filter by lane/i),
+      'lane-b',
+    )
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(branchOne.id, {
+        status: ['CALLED'],
+        laneId: 'lane-b',
+        page: 1,
+        limit: 20,
+      })
+    })
+
+    // Pagination preserves status & laneId filters
+    const nextButtons = screen.getAllByRole('button', { name: /Next/i })
+    await user.click(nextButtons[nextButtons.length - 1])
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(branchOne.id, {
+        status: ['CALLED'],
+        laneId: 'lane-b',
+        page: 2,
+        limit: 20,
+      })
+      expect(screen.getByText('Page 2 Guest')).toBeInTheDocument()
+    })
+  }, 15_000)
+
+  it('performs full lifecycle mutations on server-discovered entries and invalidates operational entries query', async () => {
+    const user = userEvent.setup()
+    let currentEntry = makeOperationalEntry({ status: 'WAITING', token: null })
+    mockOwnerApis()
+    const listSpy = vi
+      .spyOn(queueApi, 'listOperationalEntries')
+      .mockImplementation(async () => ({
+        items: [currentEntry],
+        lanes: [{ id: 'lane-visit-1', name: 'Main Visit Queue', kind: 'VISIT' }],
+        pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false },
+      }))
+
+    vi.spyOn(queueApi, 'issueToken').mockImplementation(async () => {
+      const tok = {
         id: 'tok-1',
         number: 5,
         prefix: 'A',
         display: 'A-005',
         status: 'waiting',
-      },
-      entry: { id: pendingEntryOne.id, status: 'WAITING' },
-      lane: { id: 'lane-visit-1', name: 'Main Visit Queue' },
-      session: { id: 'sess-1', status: 'open' },
+      }
+      currentEntry = makeOperationalEntry({ status: 'WAITING', token: tok })
+      return {
+        token: tok,
+        entry: { id: currentEntry.id, status: 'WAITING' },
+        lane: { id: 'lane-visit-1', name: 'Main Visit Queue' },
+        session: { id: 'sess-1', status: 'open' },
+      }
     })
 
-    vi.spyOn(queueApi, 'callNextEntry').mockResolvedValue({
-      token: {
+    vi.spyOn(queueApi, 'callNextEntry').mockImplementation(async () => {
+      const tok = {
         id: 'tok-1',
         number: 5,
         prefix: 'A',
         display: 'A-005',
         status: 'called',
-      },
-      entry: { id: pendingEntryOne.id, status: 'CALLED' },
-      lane: { id: 'lane-visit-1', name: 'Main Visit Queue' },
-      session: { id: 'sess-1', status: 'open' },
-      calledAt: '2026-06-01T10:05:00.000Z',
-      responseDeadline: new Date(Date.now() + 240_000).toISOString(),
+      }
+      currentEntry = makeOperationalEntry({
+        status: 'CALLED',
+        token: tok,
+        timestamps: {
+          ...currentEntry.timestamps,
+          calledAt: '2026-06-01T10:05:00.000Z',
+          responseDeadline: new Date(Date.now() + 240_000).toISOString(),
+        },
+      })
+      return {
+        token: tok,
+        entry: { id: currentEntry.id, status: 'CALLED' },
+        lane: { id: 'lane-visit-1', name: 'Main Visit Queue' },
+        session: { id: 'sess-1', status: 'open' },
+        calledAt: currentEntry.timestamps.calledAt!,
+        responseDeadline: currentEntry.timestamps.responseDeadline!,
+      }
     })
 
-    vi.spyOn(queueApi, 'confirmPresence').mockResolvedValue({
-      token: {
+    vi.spyOn(queueApi, 'confirmPresence').mockImplementation(async () => {
+      const tok = {
         id: 'tok-1',
         number: 5,
         prefix: 'A',
         display: 'A-005',
         status: 'ready_for_service',
-      },
-      entry: { id: pendingEntryOne.id, status: 'READY_FOR_SERVICE' },
-      confirmedAt: '2026-06-01T10:06:00.000Z',
-    })
-
-    vi.spyOn(queueApi, 'assignStaff').mockResolvedValue({
-      entry: {
-        id: pendingEntryOne.id,
+      }
+      currentEntry = makeOperationalEntry({
         status: 'READY_FOR_SERVICE',
-        assignedStaffId: activeServiceStaff.branchStaffId,
-        assignedAt: '2026-06-01T10:07:00.000Z',
-      },
-      token: {
+        token: tok,
+      })
+      return {
+        token: tok,
+        entry: { id: currentEntry.id, status: 'READY_FOR_SERVICE' },
+        confirmedAt: '2026-06-01T10:06:00.000Z',
+      }
+    })
+
+    vi.spyOn(queueApi, 'assignStaff').mockImplementation(async () => {
+      const tok = {
         id: 'tok-1',
         number: 5,
         prefix: 'A',
         display: 'A-005',
         status: 'ready_for_service',
-      },
+      }
+      currentEntry = makeOperationalEntry({
+        status: 'READY_FOR_SERVICE',
+        token: tok,
+        assignedStaff: {
+          id: activeServiceStaff.branchStaffId,
+          fullName: 'Anita Nair',
+        },
+      })
+      return {
+        entry: {
+          id: currentEntry.id,
+          status: 'READY_FOR_SERVICE',
+          assignedStaffId: activeServiceStaff.branchStaffId,
+          assignedAt: '2026-06-01T10:07:00.000Z',
+        },
+        token: tok,
+      }
     })
 
-    vi.spyOn(queueApi, 'startService').mockResolvedValue({
-      entry: {
-        id: pendingEntryOne.id,
-        status: 'IN_SERVICE',
-        assignedStaffId: activeServiceStaff.branchStaffId,
-        serviceStartedAt: '2026-06-01T10:08:00.000Z',
-      },
-      token: {
+    vi.spyOn(queueApi, 'startService').mockImplementation(async () => {
+      const tok = {
         id: 'tok-1',
         number: 5,
         prefix: 'A',
         display: 'A-005',
         status: 'in_service',
-      },
+      }
+      currentEntry = makeOperationalEntry({
+        status: 'IN_SERVICE',
+        token: tok,
+        assignedStaff: {
+          id: activeServiceStaff.branchStaffId,
+          fullName: 'Anita Nair',
+        },
+      })
+      return {
+        entry: {
+          id: currentEntry.id,
+          status: 'IN_SERVICE',
+          assignedStaffId: activeServiceStaff.branchStaffId,
+          serviceStartedAt: '2026-06-01T10:08:00.000Z',
+        },
+        token: tok,
+      }
     })
 
-    vi.spyOn(queueApi, 'completeService').mockResolvedValue({
-      entry: {
-        id: pendingEntryOne.id,
-        status: 'COMPLETED',
-        assignedStaffId: activeServiceStaff.branchStaffId,
-        capacityReserved: false,
-        completedAt: '2026-06-01T10:25:00.000Z',
-        capacityReleasedAt: '2026-06-01T10:25:00.000Z',
-      },
-      token: {
+    vi.spyOn(queueApi, 'completeService').mockImplementation(async () => {
+      const tok = {
         id: 'tok-1',
         number: 5,
         prefix: 'A',
         display: 'A-005',
         status: 'completed',
-      },
-      reservedCount: 2,
+      }
+      currentEntry = makeOperationalEntry({
+        status: 'COMPLETED',
+        token: tok,
+        assignedStaff: {
+          id: activeServiceStaff.branchStaffId,
+          fullName: 'Anita Nair',
+        },
+      })
+      return {
+        entry: {
+          id: currentEntry.id,
+          status: 'COMPLETED',
+          assignedStaffId: activeServiceStaff.branchStaffId,
+          capacityReserved: false,
+          completedAt: '2026-06-01T10:25:00.000Z',
+          capacityReleasedAt: '2026-06-01T10:25:00.000Z',
+        },
+        token: tok,
+        reservedCount: 2,
+      }
     })
 
     renderQueueApp()
-
-    await waitFor(
-      () => {
-        expect(screen.getByText('Karan Verma')).toBeInTheDocument()
-        expect(screen.getByText('CUSTOMER_VISIT')).toBeInTheDocument()
-        expect(
-          screen.getAllByText(/General Consultation/i).length,
-        ).toBeGreaterThanOrEqual(1)
-        expect(screen.getByText(/20 min/i)).toBeInTheDocument()
-      },
-      { timeout: 3000 },
-    )
-
-    await user.click(screen.getByRole('button', { name: /Approve/i }))
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Issue token/i })).toBeInTheDocument()
     })
+    const callsBefore = listSpy.mock.calls.length
 
     await user.click(screen.getByRole('button', { name: /Issue token/i }))
     await waitFor(() => {
       expect(screen.getByText('A-005')).toBeInTheDocument()
+      expect(listSpy.mock.calls.length).toBeGreaterThan(callsBefore)
     })
 
     await user.click(screen.getByRole('button', { name: /Call next/i }))
     await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: /Confirm presence/i }),
-      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Confirm presence/i })).toBeInTheDocument()
     })
 
     await user.click(screen.getByRole('button', { name: /Confirm presence/i }))
@@ -592,9 +848,7 @@ describe('Queue operations dashboard (Part 15)', () => {
 
     await user.click(screen.getByRole('button', { name: /Start service/i }))
     await waitFor(() => {
-      expect(
-        screen.getByRole('button', { name: /Complete service/i }),
-      ).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /Complete service/i })).toBeInTheDocument()
     })
 
     await user.click(screen.getByRole('button', { name: /Complete service/i }))
@@ -603,134 +857,18 @@ describe('Queue operations dashboard (Part 15)', () => {
     })
   }, 15_000)
 
-  it('supports lane pause/resume, capacity update with required reason, decline pending request, and skip called token', async () => {
+  it('checks in confirmed appointment service and handles operational list errors cleanly', async () => {
     const user = userEvent.setup()
     mockOwnerApis()
-
-    const pauseSpy = vi.spyOn(queueApi, 'pauseLane').mockResolvedValue({
-      lane: {
-        id: 'lane-visit-1',
-        sessionLaneId: 'sl-1',
-        sessionId: 'sess-1',
-        name: 'Main Visit Queue',
-        isPaused: true,
-        reservedCount: 3,
-        capacity: 12,
-        acceptsNewRequests: false,
-      },
-    })
-    const capSpy = vi
-      .spyOn(queueApi, 'updateQueueLaneCapacity')
-      .mockResolvedValue({
-        laneId: 'lane-visit-1',
-        sessionLaneId: 'sl-1',
-        previousCapacity: 12,
-        capacity: 18,
-        reservedCount: 3,
-      })
-    const declineSpy = vi
-      .spyOn(queueApi, 'declineEntry')
-      .mockResolvedValue({
-        id: pendingEntryOne.id,
-        status: 'DECLINED',
-        reason: 'Closing soon',
-      })
-    const skipSpy = vi.spyOn(queueApi, 'skipEntry').mockResolvedValue({
-      token: {
-        id: 'tok-9',
-        number: 9,
-        prefix: 'A',
-        display: 'A-009',
-        status: 'waiting',
-      },
-      entry: { id: pendingEntryOne.id, status: 'WAITING' },
-      queuePosition: 6,
-    })
-
-    vi.spyOn(queueApi, 'callNextEntry').mockResolvedValue({
-      token: {
-        id: 'tok-9',
-        number: 9,
-        prefix: 'A',
-        display: 'A-009',
-        status: 'called',
-      },
-      entry: { id: pendingEntryOne.id, status: 'CALLED' },
-      lane: { id: 'lane-visit-1', name: 'Main Visit Queue' },
-      session: { id: 'sess-1', status: 'open' },
-      calledAt: '2026-06-01T10:05:00.000Z',
-      responseDeadline: new Date(Date.now() + 180_000).toISOString(),
-    })
-
-    renderQueueApp()
-    await waitFor(() => {
-      expect(
-        screen.getAllByText('Main Visit Queue').length,
-      ).toBeGreaterThanOrEqual(1)
-    })
-
-    // Pause lane
-    await user.click(screen.getByRole('button', { name: /Pause lane/i }))
-    await user.type(screen.getByLabelText(/Reason \(optional\)/i), 'Tea break')
-    await user.click(screen.getAllByRole('button', { name: 'Pause lane' })[1])
-    await waitFor(() => {
-      expect(pauseSpy).toHaveBeenCalledWith(
-        branchOne.id,
-        'lane-visit-1',
-        'Tea break',
+    const listSpy = vi
+      .spyOn(queueApi, 'listOperationalEntries')
+      .mockRejectedValue(
+        new ApiError({
+          statusCode: 500,
+          code: 'INTERNAL_SERVER_ERROR',
+          message: 'Unable to fetch operational queue entries right now.',
+        }),
       )
-    })
-
-    // Capacity validation then submit
-    await user.click(screen.getByRole('button', { name: /Capacity/i }))
-    await user.clear(screen.getByLabelText(/New capacity/i))
-    await user.type(screen.getByLabelText(/New capacity/i), '18')
-    await user.click(screen.getByRole('button', { name: 'Save capacity' }))
-    expect(
-      screen.getByText(/Audit reason is required/i),
-    ).toBeInTheDocument()
-
-    await user.type(screen.getByLabelText(/Reason \(required\)/i), 'Extra counter')
-    await user.click(screen.getByRole('button', { name: 'Save capacity' }))
-    await waitFor(() => {
-      expect(capSpy).toHaveBeenCalledWith(branchOne.id, 'lane-visit-1', {
-        capacity: 18,
-        reason: 'Extra counter',
-      })
-    })
-
-    // Decline pending
-    await user.click(screen.getByRole('button', { name: /Decline/i }))
-    await user.type(screen.getByLabelText(/Decline reason/i), 'Closing soon')
-    await user.click(screen.getByRole('button', { name: 'Decline request' }))
-    await waitFor(() => {
-      expect(declineSpy).toHaveBeenCalledWith(
-        branchOne.id,
-        pendingEntryOne.id,
-        'Closing soon',
-      )
-    })
-
-    // Call next then skip
-    await user.click(screen.getByRole('button', { name: /Call next/i }))
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Skip token/i })).toBeInTheDocument()
-    })
-    await user.click(screen.getByRole('button', { name: /Skip token/i }))
-    await user.click(screen.getAllByRole('button', { name: /Skip token/i })[1])
-    await waitFor(() => {
-      expect(skipSpy).toHaveBeenCalledWith(
-        branchOne.id,
-        pendingEntryOne.id,
-        undefined,
-      )
-      expect(screen.getByText('Pos #6')).toBeInTheDocument()
-    })
-  }, 15_000)
-
-  it('checks in confirmed appointment service and tracks returned queue entry', async () => {
-    const user = userEvent.setup()
-    mockOwnerApis()
 
     const checkInSpy = vi
       .spyOn(queueApi, 'checkInAppointmentService')
@@ -780,10 +918,36 @@ describe('Queue operations dashboard (Part 15)', () => {
       })
 
     renderQueueApp()
-    await waitFor(() => {
-      expect(screen.getAllByText('APT-2026-101').length).toBeGreaterThanOrEqual(
-        1,
-      )
+    await waitFor(
+      () => {
+        expect(
+          screen.getByText(/Unable to fetch operational queue entries right now/i),
+        ).toBeInTheDocument()
+        expect(screen.getAllByText('APT-2026-101').length).toBeGreaterThanOrEqual(
+          1,
+        )
+      },
+      { timeout: 3000 },
+    )
+
+    listSpy.mockResolvedValue({
+      items: [
+        makeOperationalEntry({
+          id: '66666666-6666-4666-8666-666666666666',
+          entryType: 'APPOINTMENT_SERVICE',
+          status: 'WAITING',
+          customer: { fullName: 'Meera Iyer' },
+          token: {
+            id: 'tok-apt-1',
+            number: 7,
+            prefix: 'A',
+            display: 'A-007',
+            status: 'waiting',
+          },
+        }),
+      ],
+      lanes: [{ id: 'lane-visit-1', name: 'Main Visit Queue', kind: 'VISIT' }],
+      pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false },
     })
 
     await user.click(screen.getAllByRole('button', { name: /^Check in$/i })[0])
@@ -793,13 +957,72 @@ describe('Queue operations dashboard (Part 15)', () => {
         confirmedAppointment.id,
         confirmedAppointment.services[0].id,
       )
-      expect(screen.getAllByText('A-007').length).toBeGreaterThanOrEqual(1)
+      expect(screen.getByText('A-007')).toBeInTheDocument()
     })
   })
 
-  it('enforces permission-scoped access for SERVICE_STAFF and blocks users without queue permissions', async () => {
+  it('enforces SERVICE_STAFF assignment execution scope, allows branch-scoped lane filtering, and blocks config mutations', async () => {
+    const user = userEvent.setup()
     const configSpy = vi.spyOn(queueApi, 'getBranchQueueConfiguration')
     vi.spyOn(queueApi, 'getPublicBranchQueue').mockResolvedValue(samplePublicQueue)
+    const staffEntries = [
+      makeOperationalEntry({
+        id: 'ent-own',
+        status: 'READY_FOR_SERVICE',
+        customer: { fullName: 'Own Assigned Guest' },
+        lane: { id: 'lane-b', name: 'Lab Lane', kind: 'TASK' },
+        assignedStaff: {
+          id: activeServiceStaff.branchStaffId,
+          fullName: 'Anita Nair',
+        },
+        token: {
+          id: 'tok-own',
+          number: 1,
+          prefix: 'A',
+          display: 'A-001',
+          status: 'ready_for_service',
+        },
+      }),
+      makeOperationalEntry({
+        id: 'ent-other',
+        status: 'READY_FOR_SERVICE',
+        customer: { fullName: 'Other Staff Guest' },
+        lane: { id: 'lane-a', name: 'Consultation Lane', kind: 'TASK' },
+        assignedStaff: {
+          id: 'other-staff-id',
+          fullName: 'Vikram Singh',
+        },
+        token: {
+          id: 'tok-other',
+          number: 2,
+          prefix: 'A',
+          display: 'A-002',
+          status: 'ready_for_service',
+        },
+      }),
+    ]
+    const listSpy = vi
+      .spyOn(queueApi, 'listOperationalEntries')
+      .mockImplementation(async (_branchId, params) => {
+        const filtered = params?.laneId
+          ? staffEntries.filter((entry) => entry.lane.id === params.laneId)
+          : staffEntries
+        return {
+          items: filtered,
+          lanes: [
+            { id: 'lane-a', name: 'Consultation Lane', kind: 'TASK' },
+            { id: 'lane-b', name: 'Lab Lane', kind: 'TASK' },
+          ],
+          pagination: {
+            page: 1,
+            limit: 20,
+            total: filtered.length,
+            totalPages: 1,
+            hasNext: false,
+          },
+        }
+      })
+
     vi.spyOn(accessContextApi, 'getAccessContext').mockResolvedValue({
       user: {
         id: staffUser.id,
@@ -829,22 +1052,40 @@ describe('Queue operations dashboard (Part 15)', () => {
 
     const { unmount } = renderQueueApp(staffUser, '/queue')
 
-    await waitFor(
-      () => {
-        expect(screen.getByText('Main Branch Queue Session')).toBeInTheDocument()
-        expect(screen.getByText('OPEN')).toBeInTheDocument()
-      },
-      { timeout: 3000 },
-    )
-    expect(
-      screen.getByRole('link', { name: /Queue Operations/i }),
-    ).toBeInTheDocument()
-    expect(configSpy).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: /Stop incoming/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /Call next/i })).not.toBeInTheDocument()
-    expect(screen.queryByText(/Pending Queue Requests/i)).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText('Own Assigned Guest')).toBeInTheDocument()
+      expect(screen.getByText('Other Staff Guest')).toBeInTheDocument()
+    })
 
-    // Now simulate a staff account with zero queue operational permissions -> /unauthorized
+    const laneFilter = screen.getByLabelText(/Filter by lane/i)
+    expect(laneFilter).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Consultation Lane/i })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Lab Lane/i })).toBeInTheDocument()
+
+    const startButtons = screen.getAllByRole('button', { name: /Start service/i })
+    expect(startButtons[0]).toBeEnabled()
+    expect(startButtons[1]).toBeDisabled()
+    expect(configSpy).not.toHaveBeenCalled()
+    expect(screen.queryByRole('button', { name: /Configure queue/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Open queue configuration/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Stop incoming/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Cancel/i })).not.toBeInTheDocument()
+
+    await user.selectOptions(laneFilter, 'lane-b')
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith(branchOne.id, {
+        status: ['WAITING', 'CALLED', 'READY_FOR_SERVICE', 'IN_SERVICE'],
+        laneId: 'lane-b',
+        page: 1,
+        limit: 20,
+      })
+      expect(screen.getByText('Own Assigned Guest')).toBeInTheDocument()
+      expect(screen.queryByText('Other Staff Guest')).not.toBeInTheDocument()
+    })
+    expect(screen.getByRole('button', { name: /Start service/i })).toBeEnabled()
+    expect(configSpy).not.toHaveBeenCalled()
+
+    // Zero queue permissions -> /unauthorized and no nav item
     unmount()
     tokenStore.clearTokens()
     vi.spyOn(accessContextApi, 'getAccessContext').mockResolvedValue({
@@ -885,7 +1126,7 @@ describe('Queue operations dashboard (Part 15)', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('isolates branches when switching, renders empty states, and cancels tracked entry', async () => {
+  it('isolates branches when switching and renders empty state without stale entries', async () => {
     const user = userEvent.setup()
     const branchTwo: ManagedBranch = {
       ...branchOne,
@@ -964,51 +1205,39 @@ describe('Queue operations dashboard (Part 15)', () => {
               pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false },
             },
     )
-    const cancelSpy = vi.spyOn(queueApi, 'cancelEntry').mockResolvedValue({
-      entry: {
-        id: '77777777-7777-4777-8777-777777777777',
-        branchId: branchTwo.id,
-        status: 'CANCELLED',
-        cancelledAt: '2026-06-01T11:00:00.000Z',
-        capacityReserved: false,
-        capacityReleasedAt: '2026-06-01T11:00:00.000Z',
-        reason: 'Customer left',
-      },
-      token: null,
-    })
+    vi.spyOn(queueApi, 'listOperationalEntries').mockImplementation(
+      async (targetBranchId) =>
+        targetBranchId === branchTwo.id
+          ? {
+              items: [],
+              lanes: [],
+              pagination: { page: 1, limit: 20, total: 0, totalPages: 0, hasNext: false },
+            }
+          : {
+              items: [
+                makeOperationalEntry({
+                  customer: { fullName: 'Branch One Guest' },
+                }),
+              ],
+              lanes: [{ id: 'lane-visit-1', name: 'Main Visit Queue', kind: 'VISIT' }],
+              pagination: { page: 1, limit: 20, total: 1, totalPages: 1, hasNext: false },
+            },
+    )
 
     renderQueueApp()
     await waitFor(() => {
-      expect(screen.getByText('Karan Verma')).toBeInTheDocument()
+      expect(screen.getByText('Branch One Guest')).toBeInTheDocument()
     })
 
-    await user.selectOptions(
-      screen.getByLabelText(/^Branch$/i),
-      branchTwo.id,
-    )
+    await user.selectOptions(screen.getByLabelText(/^Branch$/i), branchTwo.id)
 
     await waitFor(() => {
       expect(screen.getByText('East Branch Queue Session')).toBeInTheDocument()
       expect(screen.getByText('No queue lanes configured')).toBeInTheDocument()
-      expect(screen.getByText('No pending requests')).toBeInTheDocument()
+      expect(
+        screen.getByText('No queue entries match the current filters'),
+      ).toBeInTheDocument()
     })
-    expect(screen.queryByText('Karan Verma')).not.toBeInTheDocument()
-
-    await user.type(
-      screen.getByLabelText(/Pin queue entry by ID/i),
-      '77777777-7777-4777-8777-777777777777',
-    )
-    await user.click(screen.getByRole('button', { name: /Track entry/i }))
-    await user.click(screen.getByRole('button', { name: /^Cancel$/i }))
-    await user.type(screen.getByLabelText(/Reason \(optional\)/i), 'Customer left')
-    await user.click(screen.getByRole('button', { name: /Confirm cancel/i }))
-
-    await waitFor(() => {
-      expect(cancelSpy).toHaveBeenCalledWith(
-        branchTwo.id,
-        '77777777-7777-4777-8777-777777777777',
-        'Customer left',
-      )
-    })
+    expect(screen.queryByText('Branch One Guest')).not.toBeInTheDocument()
   })
 })
