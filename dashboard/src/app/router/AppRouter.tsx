@@ -8,9 +8,11 @@ import {
 } from '@/app/router/RouteGuards'
 import { QUEUE_OPERATIONS_PERMISSIONS } from '@/features/queue/utils/queuePermissions'
 import { APPOINTMENTS_VIEW_PERMISSIONS } from '@/features/appointments/utils/appointmentUtils'
+import { SETTINGS_VIEW_PERMISSIONS } from '@/features/settings/utils/settingsUtils'
 import { DashboardShell } from '@/components/layout/DashboardShell'
 import { AccessContextPage } from '@/pages/AccessContextPage'
 import { AppointmentsPage } from '@/pages/AppointmentsPage'
+import { BranchSettingsPage } from '@/pages/BranchSettingsPage'
 import { BranchesPage } from '@/pages/BranchesPage'
 import { BusinessesPage } from '@/pages/BusinessesPage'
 import { BusinessProfilePage } from '@/pages/BusinessProfilePage'
@@ -53,6 +55,16 @@ export function AppRoutes() {
                 allowedAnyPermissions={APPOINTMENTS_VIEW_PERMISSIONS}
               >
                 <AppointmentsPage />
+              </WorkspacePermissionGuard>
+            }
+          />
+          <Route
+            path="/settings"
+            element={
+              <WorkspacePermissionGuard
+                allowedAnyPermissions={SETTINGS_VIEW_PERMISSIONS}
+              >
+                <BranchSettingsPage />
               </WorkspacePermissionGuard>
             }
           />

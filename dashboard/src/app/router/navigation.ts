@@ -7,12 +7,14 @@ import {
   Layers,
   LayoutDashboard,
   ListOrdered,
+  Settings2,
   ShieldCheck,
   SlidersHorizontal,
   Users,
 } from 'lucide-react'
 import { APPOINTMENTS_VIEW_PERMISSIONS } from '@/features/appointments/utils/appointmentUtils'
 import { QUEUE_OPERATIONS_PERMISSIONS } from '@/features/queue/utils/queuePermissions'
+import { SETTINGS_VIEW_PERMISSIONS } from '@/features/settings/utils/settingsUtils'
 import type { NavigationItem } from '@/types/navigation'
 
 export const DASHBOARD_NAVIGATION: readonly NavigationItem[] = [
@@ -94,6 +96,15 @@ export const DASHBOARD_NAVIGATION: readonly NavigationItem[] = [
     icon: Users,
     description: 'Branch staff roles, overrides, and invitations',
     allowedWorkspaceRoles: ['BUSINESS_OWNER', 'BRANCH_MANAGER'],
+    section: 'setup',
+  },
+  {
+    id: 'branch-settings',
+    label: 'Branch Settings',
+    to: '/settings',
+    icon: Settings2,
+    description: 'Appointment rules, operating hours, closures, and staff schedules',
+    allowedAnyPermissions: SETTINGS_VIEW_PERMISSIONS,
     section: 'setup',
   },
   {

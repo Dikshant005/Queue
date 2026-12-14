@@ -173,6 +173,32 @@ const BACKEND_STATUS_MESSAGES: Record<string, string> = {
     'At least one service has already been checked in; this action is no longer permitted.',
   APPOINTMENT_NO_SHOW_TOO_EARLY:
     'The branch late check-in grace window has not elapsed yet.',
+  CONFIGURATION_CONFLICTS_WITH_APPOINTMENTS:
+    'Existing future confirmed appointments fall outside this updated configuration or timezone.',
+  OPERATING_HOURS_NOT_FOUND:
+    'The requested operating-hours entry could not be found.',
+  OPERATING_HOURS_CONFLICT:
+    'A weekday cannot contain both a closed marker and open operating ranges.',
+  OPERATING_HOURS_OVERLAP:
+    'Operating-hour ranges on the same day must not overlap.',
+  OPERATING_HOURS_CONFLICT_WITH_APPOINTMENTS:
+    'Existing future confirmed appointments fall outside these proposed operating hours.',
+  CLOSURE_NOT_FOUND: 'The requested branch closure could not be found.',
+  CLOSURE_ALREADY_EXISTS:
+    'A full-day closure already exists on this date for the selected branch.',
+  CLOSURE_CONFLICTS_WITH_APPOINTMENTS:
+    'Future confirmed appointments already fall within this closure period.',
+  STAFF_SCHEDULE_NOT_FOUND: 'The requested staff schedule entry could not be found.',
+  STAFF_SCHEDULE_OVERLAP:
+    'Staff schedule intervals on the same weekday must not overlap.',
+  STAFF_SCHEDULE_CONFLICTS_WITH_APPOINTMENTS:
+    'Future confirmed appointments assigned to this staff member conflict with the schedule change.',
+  STAFF_SERVICE_ALREADY_ASSIGNED:
+    'This staff member is already qualified for the selected branch service.',
+  STAFF_SERVICE_NOT_FOUND:
+    'This service qualification is not currently assigned to the selected staff member.',
+  STAFF_QUALIFICATION_CONFLICTS_WITH_APPOINTMENTS:
+    'Future confirmed appointments assigned to this staff member require this service qualification.',
   CHECK_IN_TOO_EARLY:
     'Appointment is outside the early check-in window configured for this branch.',
   CHECK_IN_WINDOW_EXPIRED:

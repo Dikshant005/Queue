@@ -16,6 +16,8 @@ export const workspaceKeys = {
     ['workspace', 'services', businessId] as const,
   branchServices: (businessId: string, branchId: string) =>
     ['workspace', 'branch-services', businessId, branchId] as const,
+  branchAssignableServices: (businessId: string, branchId: string) =>
+    ['workspace', 'branch-services', businessId, branchId, 'all'] as const,
   branchStaff: (businessId: string, branchId: string, page = 1) =>
     ['workspace', 'branch-staff', businessId, branchId, page] as const,
   branchStaffPrefix: (businessId: string, branchId: string) =>
@@ -82,5 +84,19 @@ export const workspaceKeys = {
     ['workspace', 'branch-appointment-detail', branchId] as const,
   branchAppointmentStaff: (branchId: string) =>
     ['workspace', 'branch-appointment-staff', branchId] as const,
+  branchAppointmentConfiguration: (branchId: string) =>
+    ['workspace', 'branch-appointment-configuration', branchId] as const,
+  branchOperatingHours: (branchId: string) =>
+    ['workspace', 'branch-operating-hours', branchId] as const,
+  branchClosures: (branchId: string, page = 1) =>
+    ['workspace', 'branch-closures', branchId, page] as const,
+  branchClosuresPrefix: (branchId: string) =>
+    ['workspace', 'branch-closures', branchId] as const,
+  branchStaffAvailabilityList: (branchId: string, page = 1) =>
+    ['workspace', 'branch-staff-availability-list', branchId, page] as const,
+  branchStaffAvailabilityPrefix: (branchId: string) =>
+    ['workspace', 'branch-staff-availability-list', branchId] as const,
+  branchStaffAvailabilityDetail: (branchId: string, staffId: string) =>
+    ['workspace', 'branch-staff-availability-detail', branchId, staffId] as const,
   categories: ['workspace', 'active-categories'] as const,
 } as const
