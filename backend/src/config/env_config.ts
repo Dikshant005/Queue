@@ -1,6 +1,32 @@
 import { z } from "zod";
 
+import {
+  readNoShowWorkerConfig,
+} from "./no_show_worker_config.js";
+import {
+  readNotificationWorkerConfig,
+} from "./notification_worker_config.js";
+
 const MIN_PRODUCTION_SECRET_LENGTH = 32;
+const MIN_SECRET_UNIQUE_CHARS = 6;
+const PLACEHOLDER_SECRET_PATTERNS = [
+  "changeme",
+  "change-me",
+  "change_this",
+  "placeholder",
+  "replace-me",
+  "replace_with",
+  "replace-with",
+  "your-jwt",
+  "your_jwt",
+  "your-otp",
+  "your_otp",
+  "your-secret",
+  "your_secret",
+  "example",
+  "default-secret",
+  "supersecret",
+];
 const DEFAULT_DEV_CORS_ORIGINS = [
   "http://localhost:5173",
   "http://127.0.0.1:5173",
@@ -173,20 +199,51 @@ export const getOtpResendCooldownMs = (
   return seconds * 1000;
 };
 
+export type ServerLifecycleConfig = {
+  port: number;
+  shutdownTimeoutMs: number;
+};
+
+export const readServerLifecycleConfig = (
+  env: Record<string, string | undefined> = process.env,
+): ServerLifecycleConfig => ({
+  port: parsePositiveIntEnv(env.PORT, "PORT", 3000, 65535),
+  shutdownTimeoutMs: parsePositiveIntEnv(
+    env.SHUTDOWN_TIMEOUT_MS,
+    "SHUTDOWN_TIMEOUT_MS",
+    10_000,
+    120_000,
+  ),
+});
+
 const validateSecret = (
   raw: string | undefined,
   name: string,
   isProduction: boolean,
-): void => {
+): string => {
   const trimmed = raw?.trim();
   if (!trimmed) {
     throw new Error(`${name} environment variable is missing.`);
   }
-  if (isProduction && trimmed.length < MIN_PRODUCTION_SECRET_LENGTH) {
-    throw new Error(
-      `${name} must be at least ${MIN_PRODUCTION_SECRET_LENGTH} characters in production.`,
-    );
+  if (isProduction) {
+    if (trimmed.length < MIN_PRODUCTION_SECRET_LENGTH) {
+      throw new Error(
+        `${name} must be at least ${MIN_PRODUCTION_SECRET_LENGTH} characters in production.`,
+      );
+    }
+    const lower = trimmed.toLowerCase();
+    if (PLACEHOLDER_SECRET_PATTERNS.some((pattern) => lower.includes(pattern))) {
+      throw new Error(
+        `${name} appears to use a placeholder value and cannot be used in production.`,
+      );
+    }
+    if (new Set(trimmed).size < MIN_SECRET_UNIQUE_CHARS) {
+      throw new Error(
+        `${name} does not meet minimum entropy requirements for production.`,
+      );
+    }
   }
+  return trimmed;
 };
 
 export const validateRuntimeEnvironment = (
@@ -194,13 +251,32 @@ export const validateRuntimeEnvironment = (
 ): void => {
   const isProduction = env.NODE_ENV === "production";
 
-  const dbUrl = env.DATABASE_URL?.trim();
-  if (!dbUrl || !z.string().url().safeParse(dbUrl).success) {
+  const dbUrlRaw = env.DATABASE_URL?.trim();
+  if (!dbUrlRaw) {
+    throw new Error("DATABASE_URL environment variable is missing.");
+  }
+  let parsedDbUrl: URL;
+  try {
+    parsedDbUrl = new URL(dbUrlRaw);
+  } catch {
     throw new Error("DATABASE_URL environment variable must be a valid URL.");
   }
+  if (
+    parsedDbUrl.protocol !== "postgresql:" &&
+    parsedDbUrl.protocol !== "postgres:"
+  ) {
+    throw new Error(
+      "DATABASE_URL must use postgresql:// or postgres:// protocol.",
+    );
+  }
 
-  validateSecret(env.JWT_SECRET, "JWT_SECRET", isProduction);
-  validateSecret(env.OTP_SECRET, "OTP_SECRET", isProduction);
+  const jwtSecret = validateSecret(env.JWT_SECRET, "JWT_SECRET", isProduction);
+  const otpSecret = validateSecret(env.OTP_SECRET, "OTP_SECRET", isProduction);
+  if (isProduction && jwtSecret === otpSecret) {
+    throw new Error(
+      "JWT_SECRET and OTP_SECRET must be distinct values in production.",
+    );
+  }
 
   const jwtExpiresIn = env.JWT_EXPIRES_IN?.trim();
   if (!jwtExpiresIn || !/^[1-9]\d*[smhd]$/.test(jwtExpiresIn)) {
@@ -243,8 +319,11 @@ export const validateRuntimeEnvironment = (
     );
   }
 
+  readServerLifecycleConfig(env);
   parseAllowedCorsOrigins(env);
   parseTrustProxySetting(env.TRUST_PROXY);
   readAuthRateLimitConfig(env);
   getOtpResendCooldownMs(env);
+  readNoShowWorkerConfig(env);
+  readNotificationWorkerConfig(env);
 };

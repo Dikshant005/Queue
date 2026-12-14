@@ -1,7 +1,11 @@
 import "dotenv/config";
-import { app } from "./app.js";
-import { validateRuntimeEnvironment } from "./config/env_config.js";
-import { prisma } from "./lib/prisma.js";
+import { app, setAppShuttingDown } from "./app.js";
+import {
+  readServerLifecycleConfig,
+  validateRuntimeEnvironment,
+} from "./config/env_config.js";
+import { createGracefulShutdown } from "./lib/graceful_shutdown.js";
+import { disconnectDatabase } from "./lib/prisma.js";
 import {
   startDefaultNoShowWorker,
   stopDefaultNoShowWorker,
@@ -13,33 +17,33 @@ import {
 
 validateRuntimeEnvironment();
 
-const port = Number(process.env.PORT ?? 3000);
+const { port, shutdownTimeoutMs } = readServerLifecycleConfig();
 
 const server = app.listen(port, () => {
-  console.log(`FlowGuard backend listening on http://localhost:${port}`);
+  console.log(`FlowGuard backend listening on port ${port}`);
   startDefaultNoShowWorker();
   startDefaultNotificationWorker();
 });
 
-let shuttingDown = false;
-const shutdown = (signal: string) => {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(`\n${signal} received. Shutting down gracefully...`);
-  server.close(async () => {
-    try {
-      await Promise.all([
-        stopDefaultNoShowWorker(),
-        stopDefaultNotificationWorker(),
-      ]);
-    } finally {
-      await prisma.$disconnect();
-      process.exit(0);
-    }
-  });
-};
+const shutdown = createGracefulShutdown({
+  server,
+  shutdownTimeoutMs,
+  setShuttingDown: setAppShuttingDown,
+  stopWorkers: async () => {
+    await Promise.all([
+      stopDefaultNoShowWorker(),
+      stopDefaultNotificationWorker(),
+    ]);
+  },
+  disconnectDatabase,
+  exit: (code) => process.exit(code),
+});
 
-process.once("SIGINT", () => shutdown("SIGINT"));
-process.once("SIGTERM", () => shutdown("SIGTERM"));
+process.once("SIGINT", () => {
+  void shutdown("SIGINT");
+});
+process.once("SIGTERM", () => {
+  void shutdown("SIGTERM");
+});
 
 export { app };

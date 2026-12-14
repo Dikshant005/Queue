@@ -9,6 +9,7 @@ import {
 } from "./config/env_config.js";
 import { prisma } from "./lib/prisma.js";
 import { apiErrorMiddleware } from "./middleware/api_error_middleware.js";
+import { createHealthRouter } from "./routes/health_routes.js";
 import { appointmentStaffRoutes } from "./routes/appointment_staff_routes.js";
 import { adminBusinessRoutes } from "./routes/admin_business_routes.js";
 import { authRoutes } from "./routes/auth_routes.js";
@@ -43,13 +44,21 @@ export const createCorsOptions = (
   };
 };
 
+let shuttingDown = false;
+
+export const setAppShuttingDown = (value: boolean): void => {
+  shuttingDown = value;
+};
+
+export const isAppShuttingDown = (): boolean => shuttingDown;
+
 const app = express();
 
 app.set("trust proxy", parseTrustProxySetting(process.env.TRUST_PROXY));
 app.use(helmet());
 app.use(cors(createCorsOptions()));
 app.use(express.json());
-app.use(morgan("dev"));
+app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1", customerHomeRoutes);
 app.use("/api/v1", customerActivityRoutes);
@@ -66,18 +75,15 @@ app.use("/api/v1", staffAppointmentRoutes);
 app.use("/api/v1", businessManagementRoutes);
 app.use("/api/v1", adminBusinessRoutes);
 
-app.get("/", async (_req: Request, res: Response) => {
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-    return res.json({ status: "ok", database: "connected" });
-  } catch (error) {
-    console.error("Database health check failed:", error);
-    return res.status(503).json({
-      status: "degraded",
-      database: "disconnected",
-    });
-  }
-});
+app.use(
+  createHealthRouter({
+    isShuttingDown: isAppShuttingDown,
+    checkDatabaseReady: async () => {
+      await prisma.$queryRaw`SELECT 1`;
+      return true;
+    },
+  }),
+);
 
 app.use((_req, res) => {
   res.status(404).json({ status: "NOT_FOUND" });

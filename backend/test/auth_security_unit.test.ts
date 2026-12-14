@@ -11,6 +11,7 @@ import {
   validateRuntimeEnvironment,
   type AuthRateLimitConfig,
 } from "../src/config/env_config.js";
+import { createGracefulShutdown } from "../src/lib/graceful_shutdown.js";
 import { apiErrorMiddleware } from "../src/middleware/api_error_middleware.js";
 import { createAuthMiddleware } from "../src/middleware/auth_middleware.js";
 import {
@@ -21,6 +22,7 @@ import {
 } from "../src/middleware/rate_limit_middleware.js";
 import { createSuperAdminMiddleware } from "../src/middleware/super_admin_middleware.js";
 import { createAuthRoutes } from "../src/routes/auth_routes.js";
+import { createHealthRouter } from "../src/routes/health_routes.js";
 import {
   deliverOtpRequest,
   refreshAuthSession,
@@ -1219,4 +1221,169 @@ test("Task 4 & 5: invalid phone hits IP limit across independent limiters, and s
     process.env.JWT_SECRET = prevSecret;
     process.env.JWT_EXPIRES_IN = prevExpires;
   }
+});
+
+test("Part 23: liveness stays independent of DB while readiness reports DB state and shutdown safely", async () => {
+  let dbReady = true;
+  let dbThrows = false;
+  let shuttingDown = false;
+
+  const healthApp = express();
+  healthApp.use(
+    createHealthRouter({
+      isShuttingDown: () => shuttingDown,
+      readinessTimeoutMs: 50,
+      checkDatabaseReady: async () => {
+        if (dbThrows) {
+          throw new Error("postgresql://secret:pw@db.internal:5432/prod");
+        }
+        return dbReady;
+      },
+    }),
+  );
+
+  await withServer(healthApp, async (baseUrl) => {
+    const liveOk = await fetch(`${baseUrl}/health/live`);
+    assert.equal(liveOk.status, 200);
+    assert.equal(((await liveOk.json()) as { status: string }).status, "ok");
+
+    const readyOk = await fetch(`${baseUrl}/health/ready`);
+    assert.equal(readyOk.status, 200);
+    assert.deepEqual(await readyOk.json(), {
+      status: "ready",
+      checks: { database: "connected" },
+    });
+
+    // When DB throws, liveness remains 200 while readiness returns 503 without leaking URLs/secrets.
+    dbThrows = true;
+    const liveDuringDbOutage = await fetch(`${baseUrl}/health/live`);
+    assert.equal(liveDuringDbOutage.status, 200);
+
+    const readyDegraded = await fetch(`${baseUrl}/health/ready`);
+    assert.equal(readyDegraded.status, 503);
+    const degradedText = await readyDegraded.text();
+    assert.equal(degradedText.includes("secret"), false);
+    assert.equal(degradedText.includes("db.internal"), false);
+    assert.deepEqual(JSON.parse(degradedText), {
+      status: "degraded",
+      checks: { database: "disconnected" },
+    });
+
+    // When shutting down, readiness returns 503 shutting_down.
+    shuttingDown = true;
+    dbThrows = false;
+    const readyShutdown = await fetch(`${baseUrl}/health/ready`);
+    assert.equal(readyShutdown.status, 503);
+    assert.deepEqual(await readyShutdown.json(), {
+      status: "shutting_down",
+      checks: { database: "disconnected" },
+    });
+  });
+});
+
+test("Part 23: graceful shutdown deduplicates signals, drains within timeout, stops workers, and closes DB", async () => {
+  let shutdownState = false;
+  let workersStopped = 0;
+  let dbDisconnected = 0;
+  let idleClosed = 0;
+  let allClosed = 0;
+  let exitCode: number | undefined;
+
+  const logs: string[] = [];
+  const shutdown = createGracefulShutdown({
+    server: {
+      close: () => {
+        // Never invoke callback to exercise bounded drain timeout
+        return undefined as unknown as http.Server;
+      },
+      closeIdleConnections: () => {
+        idleClosed++;
+      },
+      closeAllConnections: () => {
+        allClosed++;
+      },
+    },
+    shutdownTimeoutMs: 25,
+    setShuttingDown: (value) => {
+      shutdownState = value;
+    },
+    stopWorkers: async () => {
+      workersStopped++;
+    },
+    disconnectDatabase: async () => {
+      dbDisconnected++;
+    },
+    exit: (code) => {
+      exitCode = code;
+    },
+    logger: {
+      info: (msg) => logs.push(msg),
+      error: (msg) => logs.push(msg),
+    },
+  });
+
+  await Promise.all([shutdown("SIGTERM"), shutdown("SIGINT")]);
+  assert.equal(shutdownState, true);
+  assert.equal(idleClosed, 1);
+  assert.equal(allClosed, 1);
+  assert.equal(workersStopped, 1);
+  assert.equal(dbDisconnected, 1);
+  assert.equal(exitCode, 0);
+});
+
+test("Part 23: validateRuntimeEnvironment rejects placeholder secrets, identical secrets, and non-postgres DATABASE_URL", () => {
+  const baseProdEnv = {
+    NODE_ENV: "production",
+    DATABASE_URL: "postgresql://app:pass@db.example.com:5432/flowguard_prod?sslmode=require",
+    JWT_SECRET: "r4nd0m-jwt-s3cr3t-with-high-entropY-value-1234",
+    OTP_SECRET: "an0th3r-otp-s3cr3t-with-high-entropY-value-5678",
+    JWT_EXPIRES_IN: "15m",
+    REFRESH_TOKEN_EXPIRES_IN: "30d",
+    OTP_EXPIRY: "5",
+    OTP_TEST_MODE: "false",
+    OTP_PROVIDER: "textplate",
+    TEXTPLATE_API_TOKEN: "live-token",
+    TEXTPLATE_OTP_TEMPLATE_ID: "live-tpl",
+    TEXTPLATE_TRIAL_MAX_SENDS: "100",
+    CORS_ORIGINS: "https://dashboard.flowguard.example",
+    TRUST_PROXY: "1",
+  };
+
+  assert.doesNotThrow(() => validateRuntimeEnvironment(baseProdEnv));
+
+  assert.throws(
+    () =>
+      validateRuntimeEnvironment({
+        ...baseProdEnv,
+        JWT_SECRET: "changeme-placeholder-jwt-secret-value-12345",
+      }),
+    /placeholder/i,
+  );
+
+  assert.throws(
+    () =>
+      validateRuntimeEnvironment({
+        ...baseProdEnv,
+        OTP_SECRET: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      }),
+    /entropy/i,
+  );
+
+  assert.throws(
+    () =>
+      validateRuntimeEnvironment({
+        ...baseProdEnv,
+        OTP_SECRET: baseProdEnv.JWT_SECRET,
+      }),
+    /distinct/,
+  );
+
+  assert.throws(
+    () =>
+      validateRuntimeEnvironment({
+        ...baseProdEnv,
+        DATABASE_URL: "http://not-postgres.example.com/db",
+      }),
+    /postgresql/,
+  );
 });
