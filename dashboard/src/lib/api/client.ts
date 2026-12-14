@@ -12,6 +12,7 @@ export interface ApiRequestConfig extends InternalAxiosRequestConfig {
   skipAuth?: boolean
   skipAuthRefresh?: boolean
   _retry?: boolean
+  _authGeneration?: number
 }
 
 const NON_REFRESHABLE_PATHS = [
@@ -81,13 +82,22 @@ export function createApiClients(options: CreateApiClientOptions = {}): {
     },
   })
 
-  let inflightRefresh: Promise<AuthTokens> | null = null
+  let inflightRefresh: {
+    generation: number
+    refreshToken: string
+    promise: Promise<AuthTokens>
+  } | null = null
 
   const executeSingleFlightRefresh = async (
     refreshToken: string,
+    expectedGeneration: number,
   ): Promise<AuthTokens> => {
-    if (!inflightRefresh) {
-      inflightRefresh = refreshClient
+    if (
+      !inflightRefresh ||
+      inflightRefresh.generation !== expectedGeneration ||
+      inflightRefresh.refreshToken !== refreshToken
+    ) {
+      const promise = refreshClient
         .post<RefreshSessionResponse>('/auth/refresh', { refreshToken })
         .then((response) => {
           const { accessToken, refreshToken: nextRefreshToken } = response.data
@@ -102,12 +112,26 @@ export function createApiClients(options: CreateApiClientOptions = {}): {
             accessToken,
             refreshToken: nextRefreshToken,
           }
-          tokenStore.setTokens(nextTokens)
+          const rotated = tokenStore.rotateTokens(
+            nextTokens,
+            expectedGeneration,
+            refreshToken,
+          )
+          if (!rotated) {
+            throw new ApiError({
+              statusCode: 401,
+              code: 'SESSION_EXPIRED',
+              message: 'Session ended or changed before token refresh completed.',
+            })
+          }
           return nextTokens
         })
         .catch((err: unknown) => {
           const normalized = normalizeApiError(err)
-          if (!normalized.isNetworkError) {
+          if (
+            !normalized.isNetworkError &&
+            tokenStore.getGeneration() === expectedGeneration
+          ) {
             tokenStore.clearTokens()
             const notifyExpired = options.onSessionExpired ?? sessionExpiredHandler
             notifyExpired?.(normalized)
@@ -115,17 +139,31 @@ export function createApiClients(options: CreateApiClientOptions = {}): {
           throw normalized
         })
         .finally(() => {
-          inflightRefresh = null
+          if (
+            inflightRefresh &&
+            inflightRefresh.generation === expectedGeneration &&
+            inflightRefresh.refreshToken === refreshToken
+          ) {
+            inflightRefresh = null
+          }
         })
+
+      inflightRefresh = {
+        generation: expectedGeneration,
+        refreshToken,
+        promise,
+      }
     }
-    return inflightRefresh
+    return inflightRefresh.promise
   }
 
   apiClient.interceptors.request.use((config) => {
     const requestConfig = config as ApiRequestConfig
     if (!requestConfig.skipAuth) {
+      const generation = tokenStore.getGeneration()
       const accessToken = tokenStore.getAccessToken()
       if (accessToken) {
+        requestConfig._authGeneration = generation
         setAuthorizationHeader(requestConfig.headers, accessToken)
       }
     }
@@ -145,18 +183,51 @@ export function createApiClients(options: CreateApiClientOptions = {}): {
         !originalConfig.skipAuthRefresh &&
         !isNonRefreshableUrl(originalConfig.url)
       ) {
+        const currentGeneration = tokenStore.getGeneration()
+        const requestGeneration = originalConfig._authGeneration
+        if (
+          requestGeneration !== undefined &&
+          requestGeneration !== currentGeneration
+        ) {
+          return Promise.reject(
+            new ApiError({
+              statusCode: 401,
+              code: 'SESSION_EXPIRED',
+              message: 'Session ended before the request completed.',
+            }),
+          )
+        }
+
+        const effectiveGeneration = requestGeneration ?? currentGeneration
         const currentRefreshToken = tokenStore.getRefreshToken()
         if (!currentRefreshToken) {
           const authError = normalizeApiError(error)
-          tokenStore.clearTokens()
-          const notifyExpired = options.onSessionExpired ?? sessionExpiredHandler
-          notifyExpired?.(authError)
+          if (tokenStore.getGeneration() === effectiveGeneration) {
+            tokenStore.clearTokens()
+            const notifyExpired = options.onSessionExpired ?? sessionExpiredHandler
+            notifyExpired?.(authError)
+          }
           return Promise.reject(authError)
         }
 
         originalConfig._retry = true
         try {
-          const nextTokens = await executeSingleFlightRefresh(currentRefreshToken)
+          const nextTokens = await executeSingleFlightRefresh(
+            currentRefreshToken,
+            effectiveGeneration,
+          )
+          if (
+            tokenStore.getGeneration() !== effectiveGeneration ||
+            !tokenStore.getAccessToken()
+          ) {
+            return Promise.reject(
+              new ApiError({
+                statusCode: 401,
+                code: 'SESSION_EXPIRED',
+                message: 'Session ended before retrying request.',
+              }),
+            )
+          }
           setAuthorizationHeader(originalConfig.headers, nextTokens.accessToken)
           return await apiClient.request(originalConfig)
         } catch (refreshError) {

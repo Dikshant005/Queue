@@ -381,7 +381,7 @@ export function AppointmentsPage() {
         />
       ) : (
         <BranchAppointmentsWorkspace
-          key={targetBranchId}
+          key={`${activeWorkspace.key}:${targetBranchId}`}
           branchId={targetBranchId}
           branchName={targetBranchName}
         />

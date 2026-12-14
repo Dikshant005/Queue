@@ -809,14 +809,9 @@ function ServicesWorkspaceView({
   const catalogQuery = useCatalogServicesQuery(businessId)
   const branchesQuery = useBranchesQuery(isOwnerWorkspace ? businessId : null)
 
-  const [chosenBranchId, setChosenBranchId] = useState<string | null>(
-    scopedBranchId ?? activeBranchId,
-  )
-
   const branches = branchesQuery.data?.items ?? []
   const selectedBranch = isOwnerWorkspace
-    ? branches.find((b) => b.id === chosenBranchId) ??
-      branches.find((b) => b.id === activeBranchId) ??
+    ? branches.find((b) => b.id === activeBranchId) ??
       branches[0] ??
       null
     : null
@@ -876,7 +871,6 @@ function ServicesWorkspaceView({
                 id="services-branch-select"
                 value={targetBranchId}
                 onChange={(event) => {
-                  setChosenBranchId(event.target.value)
                   selectBranch(event.target.value)
                 }}
                 className="h-8 rounded-md border border-[#D1D5DB] bg-white px-2.5 text-xs text-[#0A0A0B] focus:border-[#2563EB] focus:outline-none"

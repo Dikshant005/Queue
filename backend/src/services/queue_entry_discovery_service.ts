@@ -80,27 +80,27 @@ export type OperationalQueueEntryItem = {
 };
 
 export type OperationalLaneFilterOption = {
-  id: string;
-  name: string | null;
-  kind: "VISIT" | "TASK";
+    id: string;
+    name: string | null;
+    kind: "VISIT" | "TASK";
 };
 
 export type OperationalQueueEntryListResult =
-  | {
-      status: "OK";
-      data: {
-        items: OperationalQueueEntryItem[];
-        lanes: OperationalLaneFilterOption[];
-        pagination: {
-          page: number;
-          limit: number;
-          total: number;
-          totalPages: number;
-          hasNext: boolean;
+    | {
+        status: "OK";
+        data: {
+            items: OperationalQueueEntryItem[];
+            lanes: OperationalLaneFilterOption[];
+            pagination: {
+                page: number;
+                limit: number;
+                total: number;
+                totalPages: number;
+                hasNext: boolean;
+            };
         };
-      };
     }
-  | { status: "LANE_NOT_FOUND" };
+    | { status: "LANE_NOT_FOUND" };
 
 type AuthorizedContext = Extract<
     BranchStaffAuthorization,
@@ -235,30 +235,30 @@ export const listOperationalBranchQueueEntries = async (
         Prisma.sql`entry."branch_id" = ${branchId}::uuid`,
     ];
 
-  // Pure SERVICE_STAFF (EXECUTE_SERVICE only, without coordinator/oversight permissions)
-  // can discover only entries assigned to their own branchStaffId.
-  if (!hasOversightOrCoordinator) {
-    if (!authorization.branchStaffId) {
-      return {
-        status: "OK",
-        data: {
-          items: [],
-          lanes: [],
-          pagination: {
-            page: query.page,
-            limit: query.limit,
-            total: 0,
-            totalPages: 0,
-            hasNext: false,
-          },
-        },
-      };
-    }
+    // Pure SERVICE_STAFF (EXECUTE_SERVICE only, without coordinator/oversight permissions)
+    // can discover only entries assigned to their own branchStaffId.
+    if (!hasOversightOrCoordinator) {
+        if (!authorization.branchStaffId) {
+            return {
+                status: "OK",
+                data: {
+                    items: [],
+                    lanes: [],
+                    pagination: {
+                        page: query.page,
+                        limit: query.limit,
+                        total: 0,
+                        totalPages: 0,
+                        hasNext: false,
+                    },
+                },
+            };
+        }
 
-    conditions.push(
-      Prisma.sql`entry."assigned_staff_id" = ${authorization.branchStaffId}::uuid`,
-    );
-  }
+        conditions.push(
+            Prisma.sql`entry."assigned_staff_id" = ${authorization.branchStaffId}::uuid`,
+        );
+    }
 
     if (query.laneId) {
         conditions.push(
@@ -279,17 +279,17 @@ export const listOperationalBranchQueueEntries = async (
     const whereClause = Prisma.join(conditions, " AND ");
     const offset = (query.page - 1) * query.limit;
 
-  const [countRows, laneRows, rows] = await prisma.$transaction([
-    prisma.$queryRaw<Array<{ total: number }>>`
+    const [countRows, laneRows, rows] = await prisma.$transaction([
+        prisma.$queryRaw<Array<{ total: number }>>`
       SELECT COUNT(*)::INTEGER AS "total"
       FROM "queue_entries" AS entry
       WHERE ${whereClause}
     `,
-    prisma.queueLane.findMany({
-      where: { branchId, isActive: true },
-      orderBy: [{ kind: "asc" }, { createdAt: "asc" }, { id: "asc" }],
-      select: { id: true, name: true, kind: true },
-    }),
+        prisma.queueLane.findMany({
+            where: { branchId, isActive: true },
+            orderBy: [{ kind: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+            select: { id: true, name: true, kind: true },
+        }),
         prisma.$queryRaw<RawDiscoveryRow[]>`
       SELECT
         entry."id",

@@ -125,7 +125,7 @@ export function TopNav({ pageTitle, onOpenMobileMenu }: TopNavProps) {
         ) : null}
 
         {ownerBranches.length > 1 && activeBranchId && (
-          <div className="hidden xl:flex items-center gap-1.5">
+          <div className="hidden lg:flex items-center gap-1.5">
             <GitBranch className="h-3.5 w-3.5 text-[#6B7280]" aria-hidden="true" />
             <label htmlFor="active-branch-select" className="sr-only">
               Active branch

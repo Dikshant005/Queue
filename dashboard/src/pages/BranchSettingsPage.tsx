@@ -243,12 +243,15 @@ export function BranchSettingsPage() {
         />
       ) : (
         <BranchSettingsWorkspace
-          key={targetBranchId}
+          key={`${activeWorkspace.key}:${targetBranchId}`}
           businessId={activeWorkspace.businessId}
           branchId={targetBranchId}
           branchName={targetBranchName}
           canReadBusinessBranchServices={canReadBusinessBranchServices}
-          isSuspended={activeWorkspace.operationalStatus === 'suspended'}
+          isSuspended={
+            activeWorkspace.verificationStatus === 'SUSPENDED' ||
+            activeWorkspace.operationalStatus === 'suspended'
+          }
         />
       )}
     </div>

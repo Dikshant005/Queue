@@ -12,7 +12,12 @@ type TokenListener = (tokens: AuthTokens | null) => void
  */
 class InMemoryTokenStore {
   private tokens: AuthTokens | null = null
+  private generation = 0
   private listeners = new Set<TokenListener>()
+
+  getGeneration(): number {
+    return this.generation
+  }
 
   getTokens(): AuthTokens | null {
     return this.tokens ? { ...this.tokens } : null
@@ -27,6 +32,7 @@ class InMemoryTokenStore {
   }
 
   setTokens(nextTokens: AuthTokens): void {
+    this.generation += 1
     this.tokens = {
       accessToken: nextTokens.accessToken,
       refreshToken: nextTokens.refreshToken,
@@ -34,10 +40,31 @@ class InMemoryTokenStore {
     this.notify()
   }
 
+  rotateTokens(
+    nextTokens: AuthTokens,
+    expectedGeneration: number,
+    expectedRefreshToken: string,
+  ): boolean {
+    if (
+      this.tokens === null ||
+      this.generation !== expectedGeneration ||
+      this.tokens.refreshToken !== expectedRefreshToken
+    ) {
+      return false
+    }
+    this.tokens = {
+      accessToken: nextTokens.accessToken,
+      refreshToken: nextTokens.refreshToken,
+    }
+    this.notify()
+    return true
+  }
+
   clearTokens(): void {
     if (this.tokens === null) {
       return
     }
+    this.generation += 1
     this.tokens = null
     this.notify()
   }

@@ -169,9 +169,10 @@ function BranchQueueWorkspace({
     autoRefresh,
     date: appointmentDate || undefined,
   })
+  const canReadBranchServices = hasManagementOversight && canManageCapacity
   const branchServicesQuery = useBranchServicesQuery(
-    canManageCapacity ? businessId : null,
-    canManageCapacity ? branchId : null,
+    canReadBranchServices ? businessId : null,
+    canReadBranchServices ? branchId : null,
   )
   const branchStaffQuery = useBranchStaffQuery(
     canReadStaffList ? businessId : null,
@@ -856,11 +857,14 @@ export function QueuePage() {
         />
       ) : (
         <BranchQueueWorkspace
-          key={targetBranchId}
+          key={`${activeWorkspace.key}:${targetBranchId}`}
           businessId={activeWorkspace.businessId}
           branchId={targetBranchId}
           branchName={targetBranchName}
-          isSuspended={activeWorkspace.operationalStatus === 'suspended'}
+          isSuspended={
+            activeWorkspace.verificationStatus === 'SUSPENDED' ||
+            activeWorkspace.operationalStatus === 'suspended'
+          }
         />
       )}
     </div>

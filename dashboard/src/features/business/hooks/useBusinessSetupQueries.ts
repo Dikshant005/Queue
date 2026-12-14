@@ -386,6 +386,18 @@ export function useAssignBranchServiceMutation(
         queryClient.invalidateQueries({
           queryKey: workspaceKeys.branchServices(businessId, branchId),
         }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchAssignableServices(businessId, branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.queueConfiguration(branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.queuePublicInfo(branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchStaffAvailabilityPrefix(branchId),
+        }),
       ])
     },
   })
@@ -415,6 +427,18 @@ export function useUpdateBranchServiceMutation(
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: workspaceKeys.branchServices(businessId, branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchAssignableServices(businessId, branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.queueConfiguration(branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.queuePublicInfo(branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchStaffAvailabilityPrefix(branchId),
         }),
       ])
     },

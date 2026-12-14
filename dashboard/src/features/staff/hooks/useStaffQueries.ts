@@ -60,6 +60,12 @@ export function useAddBranchStaffMutation(
         queryClient.invalidateQueries({
           queryKey: workspaceKeys.accessContext(user?.id),
         }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchAppointmentStaff(branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchStaffAvailabilityPrefix(branchId),
+        }),
       ])
     },
   })
@@ -88,6 +94,12 @@ export function useUpdateBranchStaffMutation(
         queryClient.invalidateQueries({
           queryKey: workspaceKeys.accessContext(user?.id),
         }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchAppointmentStaff(branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchStaffAvailabilityPrefix(branchId),
+        }),
       ])
     },
   })
@@ -115,6 +127,12 @@ export function useRemoveBranchStaffMutation(
         }),
         queryClient.invalidateQueries({
           queryKey: workspaceKeys.accessContext(user?.id),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchAppointmentStaff(branchId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: workspaceKeys.branchStaffAvailabilityPrefix(branchId),
         }),
       ])
     },

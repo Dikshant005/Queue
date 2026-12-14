@@ -201,4 +201,159 @@ describe('Axios API client & single-flight refresh', () => {
     expect(refreshCount).toBe(1)
     expect(apiCount).toBe(2)
   })
+
+  it('prevents an in-flight refresh from restoring tokens or retrying after logout', async () => {
+    tokenStore.setTokens({
+      accessToken: 'a-access',
+      refreshToken: 'a-refresh',
+    })
+
+    const onSessionExpired = vi.fn()
+    const { apiClient, refreshClient } = createApiClients({ onSessionExpired })
+
+    let resolveRefresh!: (value: unknown) => void
+    refreshClient.defaults.adapter = (config) =>
+      new Promise((resolve) => {
+        resolveRefresh = () =>
+          resolve(
+            makeResponse(config, 200, {
+              accessToken: 'a-access-rotated',
+              refreshToken: 'a-refresh-rotated',
+            }),
+          )
+      })
+
+    let apiAttempts = 0
+    apiClient.defaults.adapter = (async (config) => {
+      apiAttempts += 1
+      throw makeAxiosRejectError(config, 401, { status: 'UNAUTHORIZED' })
+    }) as AxiosAdapter
+
+    const pending = apiClient.get('/auth/me')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    tokenStore.clearTokens()
+    resolveRefresh(undefined)
+
+    await expect(pending).rejects.toMatchObject({ code: 'SESSION_EXPIRED' })
+    expect(apiAttempts).toBe(1)
+    expect(tokenStore.getTokens()).toBeNull()
+    expect(onSessionExpired).not.toHaveBeenCalled()
+  })
+
+  it('prevents an old session refresh (success or failure) from overwriting or expiring a newly established session', async () => {
+    tokenStore.setTokens({
+      accessToken: 'session-a-access',
+      refreshToken: 'session-a-refresh',
+    })
+
+    const onSessionExpired = vi.fn()
+    const { apiClient, refreshClient } = createApiClients({ onSessionExpired })
+
+    let resolveRefreshA!: (value: unknown) => void
+    let rejectRefreshA!: (err: unknown) => void
+    let refreshAttempt = 0
+    refreshClient.defaults.adapter = (config) => {
+      refreshAttempt += 1
+      if (refreshAttempt === 1) {
+        return new Promise((resolve) => {
+          resolveRefreshA = () =>
+            resolve(
+              makeResponse(config, 200, {
+                accessToken: 'session-a-rotated',
+                refreshToken: 'session-a-refresh-2',
+              }),
+            )
+        })
+      }
+      return new Promise((_resolve, reject) => {
+        rejectRefreshA = () =>
+          reject(makeAxiosRejectError(config, 401, { status: 'SESSION_REVOKED' }))
+      })
+    }
+
+    apiClient.defaults.adapter = (async (config) => {
+      throw makeAxiosRejectError(config, 401, { status: 'UNAUTHORIZED' })
+    }) as AxiosAdapter
+
+    // Case A: old session refresh succeeds after Session B logs in
+    const staleSuccessReq = apiClient.get('/auth/me')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    tokenStore.clearTokens()
+    tokenStore.setTokens({
+      accessToken: 'session-b-access',
+      refreshToken: 'session-b-refresh',
+    })
+
+    resolveRefreshA(undefined)
+    await expect(staleSuccessReq).rejects.toMatchObject({ code: 'SESSION_EXPIRED' })
+    expect(tokenStore.getTokens()).toEqual({
+      accessToken: 'session-b-access',
+      refreshToken: 'session-b-refresh',
+    })
+    expect(onSessionExpired).not.toHaveBeenCalled()
+
+    // Case B: old session refresh fails after Session C logs in
+    const staleFailReq = apiClient.get('/auth/me')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    tokenStore.clearTokens()
+    tokenStore.setTokens({
+      accessToken: 'session-c-access',
+      refreshToken: 'session-c-refresh',
+    })
+
+    rejectRefreshA(undefined)
+    await expect(staleFailReq).rejects.toMatchObject({ code: 'SESSION_REVOKED' })
+    expect(tokenStore.getTokens()).toEqual({
+      accessToken: 'session-c-access',
+      refreshToken: 'session-c-refresh',
+    })
+    expect(onSessionExpired).not.toHaveBeenCalled()
+  })
+
+  it('ignores 401 responses from a superseded session without refreshing or clearing the new session', async () => {
+    tokenStore.setTokens({
+      accessToken: 'session-1-access',
+      refreshToken: 'session-1-refresh',
+    })
+
+    const onSessionExpired = vi.fn()
+    const { apiClient, refreshClient } = createApiClients({ onSessionExpired })
+
+    let refreshCount = 0
+    refreshClient.defaults.adapter = (async (config) => {
+      refreshCount += 1
+      return makeResponse(config, 200, {
+        accessToken: 'unexpected',
+        refreshToken: 'unexpected',
+      })
+    }) as AxiosAdapter
+
+    let releaseSession1Error!: () => void
+    apiClient.defaults.adapter = (config) =>
+      new Promise((_resolve, reject) => {
+        releaseSession1Error = () =>
+          reject(makeAxiosRejectError(config, 401, { status: 'UNAUTHORIZED' }))
+      })
+
+    const staleReq = apiClient.get('/business/businesses')
+    await new Promise((resolve) => setTimeout(resolve, 10))
+
+    tokenStore.clearTokens()
+    tokenStore.setTokens({
+      accessToken: 'session-2-access',
+      refreshToken: 'session-2-refresh',
+    })
+
+    releaseSession1Error()
+    await expect(staleReq).rejects.toMatchObject({ code: 'SESSION_EXPIRED' })
+    expect(refreshCount).toBe(0)
+    expect(onSessionExpired).not.toHaveBeenCalled()
+    expect(tokenStore.getTokens()).toEqual({
+      accessToken: 'session-2-access',
+      refreshToken: 'session-2-refresh',
+    })
+  })
 })

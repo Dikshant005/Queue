@@ -29,9 +29,16 @@ function StaffWorkspaceView({
   const { activeBranchId, selectBranch } = useWorkspace()
   const branchesQuery = useBranchesQuery(isOwnerWorkspace ? businessId : null)
 
-  const [chosenBranchId, setChosenBranchId] = useState<string | null>(
-    scopedBranchId ?? activeBranchId,
-  )
+  const branches = branchesQuery.data?.items ?? []
+  const selectedBranch = isOwnerWorkspace
+    ? branches.find((b) => b.id === activeBranchId) ??
+      branches[0] ??
+      null
+    : null
+
+  const targetBranchId = scopedBranchId ?? selectedBranch?.id ?? null
+  const targetBranchName = scopedBranchName ?? selectedBranch?.name ?? ''
+
   const [activeTab, setActiveTab] = useState<'directory' | 'invitations'>(
     'directory',
   )
@@ -42,17 +49,6 @@ function StaffWorkspaceView({
   )
   const [showAddPanel, setShowAddPanel] = useState(false)
   const [selectedStaffId, setSelectedStaffId] = useState<string | null>(null)
-
-  const branches = branchesQuery.data?.items ?? []
-  const selectedBranch = isOwnerWorkspace
-    ? branches.find((b) => b.id === chosenBranchId) ??
-      branches.find((b) => b.id === activeBranchId) ??
-      branches[0] ??
-      null
-    : null
-
-  const targetBranchId = scopedBranchId ?? selectedBranch?.id ?? null
-  const targetBranchName = scopedBranchName ?? selectedBranch?.name ?? ''
 
   const staffQuery = useBranchStaffQuery(businessId, targetBranchId, page)
   const staffItems = useMemo(
@@ -104,7 +100,6 @@ function StaffWorkspaceView({
               id="staff-branch-select"
               value={targetBranchId}
               onChange={(event) => {
-                setChosenBranchId(event.target.value)
                 selectBranch(event.target.value)
                 setPage(1)
                 setSelectedStaffId(null)
@@ -423,15 +418,20 @@ function StaffWorkspaceView({
 }
 
 export function StaffPage() {
-  const { activeWorkspace } = useWorkspace()
+  const { activeWorkspace, activeBranchId } = useWorkspace()
 
   if (!activeWorkspace) {
     return null
   }
 
+  const branchResetKey =
+    activeWorkspace.kind === 'STAFF'
+      ? activeWorkspace.branchId
+      : activeBranchId ?? 'none'
+
   return (
     <StaffWorkspaceView
-      key={activeWorkspace.key}
+      key={`${activeWorkspace.key}:${branchResetKey}`}
       businessId={activeWorkspace.businessId}
       businessName={activeWorkspace.businessName}
       isOwnerWorkspace={activeWorkspace.kind === 'OWNER'}

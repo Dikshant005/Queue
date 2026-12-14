@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '@/features/admin/api/adminApi'
-import { adminKeys } from '@/features/workspace/api/queryKeys'
+import { adminKeys, workspaceKeys } from '@/features/workspace/api/queryKeys'
 import type {
   AdminAuditEventsParams,
   AdminVerificationQueueParams,
@@ -75,6 +75,18 @@ function useInvalidateAdminBusinessQueries() {
       }),
       queryClient.invalidateQueries({
         queryKey: adminKeys.auditEventsAll,
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['workspace', 'access-context'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['workspace', 'owned-businesses'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.businessDetail(businessId),
+      }),
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.businessVerification(businessId),
       }),
     ])
   }

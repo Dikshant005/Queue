@@ -25,6 +25,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [sessionNotice, setSessionNotice] = useState<string | null>(null)
 
   const userRef = useRef<AuthUser | null>(null)
+  const inflightLogoutRef = useRef<Promise<LogoutResult> | null>(null)
+  const logoutSeqRef = useRef(0)
 
   useEffect(() => {
     userRef.current = user
@@ -34,6 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (notice?: string) => {
       tokenStore.clearTokens()
       setUser(null)
+      void queryClient.cancelQueries()
       queryClient.clear()
       if (notice) {
         setSessionNotice(notice)
@@ -50,6 +53,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         )
       } else {
         tokenStore.clearTokens()
+        void queryClient.cancelQueries()
         queryClient.clear()
       }
     })
@@ -57,6 +61,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubscribe = tokenStore.subscribe((tokens) => {
       if (!tokens && userRef.current !== null) {
         setUser(null)
+        void queryClient.cancelQueries()
         queryClient.clear()
       }
     })
@@ -69,6 +74,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const completeLogin = useCallback(
     (authenticatedUser: AuthUser) => {
+      logoutSeqRef.current += 1
+      inflightLogoutRef.current = null
+      setIsLoggingOut(false)
+      void queryClient.cancelQueries()
       queryClient.clear()
       setSessionNotice(null)
       setUser(authenticatedUser)
@@ -77,34 +86,63 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const refreshUserProfile = useCallback(async () => {
+    const requestGeneration = tokenStore.getGeneration()
     const profile = await authApi.getMe()
+    if (
+      tokenStore.getGeneration() !== requestGeneration ||
+      !tokenStore.getAccessToken()
+    ) {
+      throw new ApiError({
+        statusCode: 401,
+        code: 'SESSION_EXPIRED',
+        message: 'Session ended before profile refresh completed.',
+      })
+    }
     setUser(profile)
     return profile
   }, [])
 
   const logout = useCallback(async (): Promise<LogoutResult> => {
-    setIsLoggingOut(true)
-    const refreshToken = tokenStore.getRefreshToken()
-    let revokedRemotely = false
-    let warning: string | undefined
-
-    try {
-      if (refreshToken) {
-        await authApi.logout(refreshToken)
-        revokedRemotely = true
-      } else {
-        revokedRemotely = true
-      }
-    } catch {
-      warning =
-        'Local session cleared, but server session revocation could not be confirmed.'
-    } finally {
-      clearAuthenticatedState()
-      setSessionNotice(null)
-      setIsLoggingOut(false)
+    if (inflightLogoutRef.current) {
+      return inflightLogoutRef.current
     }
 
-    return { revokedRemotely, warning }
+    const seq = ++logoutSeqRef.current
+    let settled = false
+
+    const logoutPromise = (async (): Promise<LogoutResult> => {
+      setIsLoggingOut(true)
+      const refreshToken = tokenStore.getRefreshToken()
+      clearAuthenticatedState()
+      setSessionNotice(null)
+      let revokedRemotely = false
+      let warning: string | undefined
+
+      try {
+        if (refreshToken) {
+          await authApi.logout(refreshToken)
+          revokedRemotely = true
+        } else {
+          revokedRemotely = true
+        }
+      } catch {
+        warning =
+          'Local session cleared, but server session revocation could not be confirmed.'
+      } finally {
+        settled = true
+        if (logoutSeqRef.current === seq) {
+          inflightLogoutRef.current = null
+          setIsLoggingOut(false)
+        }
+      }
+
+      return { revokedRemotely, warning }
+    })()
+
+    if (!settled && logoutSeqRef.current === seq) {
+      inflightLogoutRef.current = logoutPromise
+    }
+    return logoutPromise
   }, [clearAuthenticatedState])
 
   const clearSessionNotice = useCallback(() => {
