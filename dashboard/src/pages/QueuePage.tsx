@@ -16,6 +16,7 @@ import { PendingRequestsPanel } from '@/features/queue/components/PendingRequest
 import { QueueConfigurationModal } from '@/features/queue/components/QueueConfigurationModal'
 import { SessionOverviewBar } from '@/features/queue/components/SessionOverviewBar'
 import {
+  getCheckInErrorToast,
   useAppointmentCheckInMutation,
   useApproveQueueEntryMutation,
   useAssignQueueStaffMutation,
@@ -586,6 +587,9 @@ function BranchQueueWorkspace({
     appointmentServiceId: string,
   ) => {
     const key = `${appointmentId}:${appointmentServiceId}`
+    if (checkingInKey === key) {
+      return
+    }
     setCheckingInKey(key)
     try {
       const result = await checkInMutation.mutateAsync({
@@ -599,11 +603,7 @@ function BranchQueueWorkspace({
         tone: 'success',
       })
     } catch (error) {
-      showToast({
-        title: 'Unable to check in appointment',
-        description: extractErrorMessage(error),
-        tone: 'danger',
-      })
+      showToast(getCheckInErrorToast(error, 'Unable to check in appointment'))
     } finally {
       setCheckingInKey(null)
     }

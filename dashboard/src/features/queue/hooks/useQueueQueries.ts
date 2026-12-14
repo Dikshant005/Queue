@@ -127,6 +127,9 @@ function useInvalidateBranchQueue() {
       queryClient.invalidateQueries({
         queryKey: workspaceKeys.branchAppointmentsPrefix(branchId),
       }),
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.branchAppointmentDetailPrefix(branchId),
+      }),
     ])
   }
 }
@@ -353,9 +356,46 @@ export function useCancelQueueEntryMutation(branchId: string) {
   })
 }
 
+export function isAlreadyCheckedInError(error: unknown): boolean {
+  return error instanceof ApiError && error.code === 'ALREADY_CHECKED_IN'
+}
+
+export function getCheckInErrorToast(
+  error: unknown,
+  fallbackErrorTitle: string,
+): { title: string; description: string; tone: 'info' | 'danger' } {
+  if (isAlreadyCheckedInError(error)) {
+    return {
+      title: 'Service already checked in',
+      description:
+        'This appointment service was already checked in. Refreshing appointment and queue data.',
+      tone: 'info',
+    }
+  }
+  const description =
+    error instanceof ApiError || error instanceof Error
+      ? error.message
+      : 'Check-in request failed.'
+  return {
+    title: fallbackErrorTitle,
+    description,
+    tone: 'danger',
+  }
+}
+
 export function useAppointmentCheckInMutation(branchId: string) {
+  const queryClient = useQueryClient()
   const invalidateBranchQueue = useInvalidateBranchQueue()
+  const invalidateForCheckIn = async (appointmentId: string) => {
+    await Promise.all([
+      invalidateBranchQueue(branchId),
+      queryClient.invalidateQueries({
+        queryKey: workspaceKeys.branchAppointmentDetail(branchId, appointmentId),
+      }),
+    ])
+  }
   return useMutation({
+    retry: false,
     mutationFn: ({
       appointmentId,
       appointmentServiceId,
@@ -368,8 +408,13 @@ export function useAppointmentCheckInMutation(branchId: string) {
         appointmentId,
         appointmentServiceId,
       ),
-    onSuccess: async () => {
-      await invalidateBranchQueue(branchId)
+    onSuccess: async (_data, variables) => {
+      await invalidateForCheckIn(variables.appointmentId)
+    },
+    onError: async (error, variables) => {
+      if (isAlreadyCheckedInError(error)) {
+        await invalidateForCheckIn(variables.appointmentId)
+      }
     },
   })
 }

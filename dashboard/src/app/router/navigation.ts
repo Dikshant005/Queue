@@ -1,6 +1,7 @@
 import {
   BadgeCheck,
   Building2,
+  CalendarClock,
   GitBranch,
   KeyRound,
   Layers,
@@ -10,6 +11,7 @@ import {
   SlidersHorizontal,
   Users,
 } from 'lucide-react'
+import { APPOINTMENTS_VIEW_PERMISSIONS } from '@/features/appointments/utils/appointmentUtils'
 import { QUEUE_OPERATIONS_PERMISSIONS } from '@/features/queue/utils/queuePermissions'
 import type { NavigationItem } from '@/types/navigation'
 
@@ -29,6 +31,15 @@ export const DASHBOARD_NAVIGATION: readonly NavigationItem[] = [
     icon: ListOrdered,
     description: 'Sessions, lanes, pending requests, calling, and service execution',
     allowedAnyPermissions: QUEUE_OPERATIONS_PERMISSIONS,
+    section: 'workspace',
+  },
+  {
+    id: 'appointments',
+    label: 'Appointments',
+    to: '/appointments',
+    icon: CalendarClock,
+    description: 'Scheduled bookings, details, lifecycle transitions, and check-ins',
+    allowedAnyPermissions: APPOINTMENTS_VIEW_PERMISSIONS,
     section: 'workspace',
   },
   {

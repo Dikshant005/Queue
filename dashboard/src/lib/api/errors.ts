@@ -167,6 +167,12 @@ const BACKEND_STATUS_MESSAGES: Record<string, string> = {
     'The requested appointment service item could not be found.',
   APPOINTMENT_NOT_ELIGIBLE:
     'This appointment is not eligible for check-in in its current status.',
+  INVALID_APPOINTMENT_STATUS:
+    'This appointment cannot perform that transition in its current status.',
+  APPOINTMENT_ALREADY_CHECKED_IN:
+    'At least one service has already been checked in; this action is no longer permitted.',
+  APPOINTMENT_NO_SHOW_TOO_EARLY:
+    'The branch late check-in grace window has not elapsed yet.',
   CHECK_IN_TOO_EARLY:
     'Appointment is outside the early check-in window configured for this branch.',
   CHECK_IN_WINDOW_EXPIRED:

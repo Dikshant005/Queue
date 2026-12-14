@@ -4,6 +4,7 @@ import { Badge } from '@/components/common/Badge'
 import { Button } from '@/components/common/Button'
 import { EmptyState } from '@/components/common/EmptyState'
 import { Input } from '@/components/common/Input'
+import { AppointmentServiceCheckInRow } from '@/features/appointments/components/AppointmentServiceCheckInRow'
 import type { PaginatedResponse } from '@/types/business'
 import type { StaffAppointmentSummary } from '@/types/queue'
 
@@ -118,7 +119,7 @@ export function AppointmentCheckInPanel({
                       {apt.bookingNumber}
                     </span>
                     <span className="text-xs font-medium text-[#374151]">
-                      {apt.customer.fullName || apt.customer.phone || 'Customer'}
+                      {apt.customer.fullName || 'Customer'}
                     </span>
                     <Badge tone="info">
                       {new Date(apt.scheduledStart).toLocaleTimeString(
@@ -133,48 +134,15 @@ export function AppointmentCheckInPanel({
                   {apt.services.map((svc) => {
                     const actionKey = `${apt.id}:${svc.id}`
                     return (
-                      <div
+                      <AppointmentServiceCheckInRow
                         key={svc.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-[#E5E7EB] bg-white px-2.5 py-2"
-                      >
-                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                          <span className="font-medium text-[#0A0A0B]">
-                            {svc.name}
-                          </span>
-                          <span className="text-[#6B7280]">
-                            ({svc.durationMinutes} min)
-                          </span>
-                          {svc.assignedStaff?.fullName && (
-                            <Badge tone="neutral">
-                              {svc.assignedStaff.fullName}
-                            </Badge>
-                          )}
-                          {svc.checkedIn && svc.checkIn && (
-                            <Badge tone="success">
-                              {svc.checkIn.token?.display ?? 'Checked in'} (
-                              {svc.checkIn.status})
-                            </Badge>
-                          )}
-                        </div>
-
-                        {svc.checkedIn ? (
-                          <Badge tone="success">Checked in</Badge>
-                        ) : (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="primary"
-                            isLoading={isCheckingInKey === actionKey}
-                            onClick={() => void onCheckIn(apt.id, svc.id)}
-                          >
-                            <CalendarCheck
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                            Check in
-                          </Button>
-                        )}
-                      </div>
+                        service={svc}
+                        timezone={apt.timezone}
+                        canCheckIn={canBrowseAppointments}
+                        isAppointmentConfirmed={apt.status === 'confirmed'}
+                        isCheckingIn={isCheckingInKey === actionKey}
+                        onCheckIn={() => onCheckIn(apt.id, svc.id)}
+                      />
                     )
                   })}
                 </div>
