@@ -100,3 +100,45 @@ export const workspaceKeys = {
     ['workspace', 'branch-staff-availability-detail', branchId, staffId] as const,
   categories: ['workspace', 'active-categories'] as const,
 } as const
+
+export const adminKeys = {
+  all: ['platform-admin'] as const,
+  verificationQueueAll: ['platform-admin', 'verification-queue'] as const,
+  verificationQueue: (filters: {
+    status: string
+    categoryId?: string
+    submittedFrom?: string
+    submittedTo?: string
+    page: number
+    limit: number
+  }) =>
+    [
+      'platform-admin',
+      'verification-queue',
+      filters.status,
+      filters.categoryId ?? 'all-categories',
+      filters.submittedFrom ?? 'no-from',
+      filters.submittedTo ?? 'no-to',
+      filters.page,
+      filters.limit,
+    ] as const,
+  businessDetail: (businessId: string) =>
+    ['platform-admin', 'business-detail', businessId] as const,
+  auditEventsAll: ['platform-admin', 'audit-events'] as const,
+  auditEvents: (filters: {
+    businessId?: string
+    actorAdminId?: string
+    action?: string
+    page: number
+    limit: number
+  }) =>
+    [
+      'platform-admin',
+      'audit-events',
+      filters.businessId ?? 'all-businesses',
+      filters.actorAdminId ?? 'all-actors',
+      filters.action ?? 'all-actions',
+      filters.page,
+      filters.limit,
+    ] as const,
+} as const

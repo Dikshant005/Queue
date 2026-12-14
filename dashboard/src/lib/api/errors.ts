@@ -10,6 +10,8 @@ export class ApiError extends Error {
   readonly code: string
   readonly isNetworkError: boolean
   readonly details?: ValidationIssue[]
+  readonly currentStatus?: string | null
+  readonly missingRequirements?: string[]
 
   constructor(params: {
     statusCode: number | null
@@ -17,6 +19,8 @@ export class ApiError extends Error {
     message: string
     isNetworkError?: boolean
     details?: ValidationIssue[]
+    currentStatus?: string | null
+    missingRequirements?: string[]
   }) {
     super(params.message)
     this.name = 'ApiError'
@@ -24,6 +28,8 @@ export class ApiError extends Error {
     this.code = params.code
     this.isNetworkError = params.isNetworkError ?? false
     this.details = params.details
+    this.currentStatus = params.currentStatus
+    this.missingRequirements = params.missingRequirements
   }
 }
 
@@ -212,6 +218,8 @@ interface BackendErrorPayload {
   status?: unknown
   message?: unknown
   errors?: unknown
+  currentStatus?: unknown
+  missingRequirements?: unknown
 }
 
 function extractValidationIssues(rawErrors: unknown): ValidationIssue[] | undefined {
@@ -270,11 +278,23 @@ export function normalizeApiError(error: unknown): ApiError {
 
     const code = rawCode ?? `HTTP_${statusCode}`
     const serverMessage = typeof payload.message === 'string' ? payload.message : undefined
+    const currentStatus =
+      typeof payload.currentStatus === 'string' || payload.currentStatus === null
+        ? payload.currentStatus
+        : undefined
+    const missingRequirements = Array.isArray(payload.missingRequirements)
+      ? payload.missingRequirements.filter((item): item is string => typeof item === 'string')
+      : undefined
     return new ApiError({
       statusCode,
       code,
       message: getBackendErrorMessage(code, serverMessage),
       details: issues,
+      currentStatus,
+      missingRequirements:
+        missingRequirements && missingRequirements.length > 0
+          ? missingRequirements
+          : undefined,
     })
   }
 

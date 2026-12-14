@@ -69,6 +69,7 @@ export function Sidebar({
               <li key={item.id}>
                 <NavLink
                   to={item.to}
+                  end={item.to === '/admin'}
                   onClick={onCloseMobile}
                   title={isCollapsed ? item.label : undefined}
                   className={({ isActive }) =>

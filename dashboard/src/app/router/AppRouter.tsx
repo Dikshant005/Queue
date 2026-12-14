@@ -3,6 +3,7 @@ import {
   ProtectedRoute,
   PublicOnlyRoute,
   RoleGuard,
+  SuperAdminGuard,
   WorkspacePermissionGuard,
   WorkspaceRoleGuard,
 } from '@/app/router/RouteGuards'
@@ -11,6 +12,9 @@ import { APPOINTMENTS_VIEW_PERMISSIONS } from '@/features/appointments/utils/app
 import { SETTINGS_VIEW_PERMISSIONS } from '@/features/settings/utils/settingsUtils'
 import { DashboardShell } from '@/components/layout/DashboardShell'
 import { AccessContextPage } from '@/pages/AccessContextPage'
+import { AdminAuditLogsPage } from '@/pages/AdminAuditLogsPage'
+import { AdminBusinessReviewPage } from '@/pages/AdminBusinessReviewPage'
+import { AdminVerificationQueuePage } from '@/pages/AdminVerificationQueuePage'
 import { AppointmentsPage } from '@/pages/AppointmentsPage'
 import { BranchSettingsPage } from '@/pages/BranchSettingsPage'
 import { BranchesPage } from '@/pages/BranchesPage'
@@ -126,9 +130,33 @@ export function AppRoutes() {
           <Route
             path="/admin"
             element={
-              <RoleGuard allowedRoles={['SUPER_ADMIN']}>
+              <SuperAdminGuard>
                 <PlatformAdminPage />
-              </RoleGuard>
+              </SuperAdminGuard>
+            }
+          />
+          <Route
+            path="/admin/verifications"
+            element={
+              <SuperAdminGuard>
+                <AdminVerificationQueuePage />
+              </SuperAdminGuard>
+            }
+          />
+          <Route
+            path="/admin/verifications/:businessId"
+            element={
+              <SuperAdminGuard>
+                <AdminBusinessReviewPage />
+              </SuperAdminGuard>
+            }
+          />
+          <Route
+            path="/admin/audit-logs"
+            element={
+              <SuperAdminGuard>
+                <AdminAuditLogsPage />
+              </SuperAdminGuard>
             }
           />
           <Route path="/access" element={<AccessContextPage />} />

@@ -5,9 +5,12 @@ import { Sidebar } from '@/components/layout/Sidebar'
 import { TopNav } from '@/components/layout/TopNav'
 
 function resolvePageTitle(pathname: string): string {
-  const matched = DASHBOARD_NAVIGATION.find((item) =>
-    pathname.startsWith(item.to),
-  )
+  if (pathname.startsWith('/admin/verifications/')) {
+    return 'Business Review'
+  }
+  const matched = [...DASHBOARD_NAVIGATION]
+    .sort((a, b) => b.to.length - a.to.length)
+    .find((item) => pathname.startsWith(item.to))
   if (matched) {
     return matched.label
   }

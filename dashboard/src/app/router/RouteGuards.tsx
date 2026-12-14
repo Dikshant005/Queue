@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate, Outlet, useLocation } from 'react-router-dom'
-import { Loader2 } from 'lucide-react'
+import { AlertCircle, Loader2, RefreshCw } from 'lucide-react'
+import { Button } from '@/components/common/Button'
 import { useAuth } from '@/features/auth/hooks/useAuth'
 import { useWorkspace } from '@/features/workspace/hooks/useWorkspace'
 import type { DashboardRole, QueuePermission } from '@/types/auth'
@@ -116,6 +117,48 @@ export function WorkspacePermissionGuard({
     hasPermission(permission),
   )
   if (!allowed) {
+    return <Navigate to="/unauthorized" replace />
+  }
+
+  return <>{children}</>
+}
+
+export function SuperAdminGuard({ children }: { children: ReactNode }) {
+  const {
+    isLoading,
+    isError,
+    errorMessage,
+    isSuperAdmin,
+    platformAdmin,
+    refetchBusinesses,
+  } = useWorkspace()
+
+  if (isLoading) {
+    return <PermissionLoadingFallback />
+  }
+
+  if (isError) {
+    return (
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-xs text-[#B91C1C]"
+      >
+        <div className="flex items-center gap-2">
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            {errorMessage ??
+              'Unable to verify platform administrator access right now.'}
+          </span>
+        </div>
+        <Button variant="secondary" size="sm" onClick={refetchBusinesses}>
+          <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>Retry</span>
+        </Button>
+      </div>
+    )
+  }
+
+  if (!isSuperAdmin || !platformAdmin) {
     return <Navigate to="/unauthorized" replace />
   }
 
