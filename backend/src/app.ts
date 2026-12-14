@@ -1,8 +1,12 @@
 import "dotenv/config";
 import express, { type Request, type Response } from "express";
-import cors from "cors";
+import cors, { type CorsOptions } from "cors";
 import helmet from "helmet";
 import morgan from "morgan";
+import {
+  parseAllowedCorsOrigins,
+  parseTrustProxySetting,
+} from "./config/env_config.js";
 import { prisma } from "./lib/prisma.js";
 import { apiErrorMiddleware } from "./middleware/api_error_middleware.js";
 import { appointmentStaffRoutes } from "./routes/appointment_staff_routes.js";
@@ -21,10 +25,29 @@ import { reviewRoutes } from "./routes/review_routes.js";
 import { staffAppointmentRoutes } from "./routes/staff_appointment_routes.js";
 import { supportRoutes } from "./routes/support_routes.js";
 
+export const createCorsOptions = (
+  env: Record<string, string | undefined> = process.env,
+): CorsOptions => {
+  const allowedOrigins = new Set(parseAllowedCorsOrigins(env));
+
+  return {
+    origin: (origin, callback) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+
+      callback(null, allowedOrigins.has(origin));
+    },
+    credentials: false,
+  };
+};
+
 const app = express();
 
+app.set("trust proxy", parseTrustProxySetting(process.env.TRUST_PROXY));
 app.use(helmet());
-app.use(cors());
+app.use(cors(createCorsOptions()));
 app.use(express.json());
 app.use(morgan("dev"));
 app.use("/api/v1/auth", authRoutes);

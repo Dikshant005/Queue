@@ -1,4 +1,3 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -12,28 +11,13 @@ import {
   QueueStaffRole,
   ReviewModerationStatus,
 } from "../generated/prisma/enums.js";
-import { prisma } from "../src/lib/prisma.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 import { generateAccessToken } from "../src/utils/jwt_utils.js";
 
-const testDatabaseUrl =
-  process.env.REVIEWS_TEST_DATABASE_URL ??
-  process.env.NOTIFICATIONS_TEST_DATABASE_URL ??
-  process.env.ACTIVITY_TEST_DATABASE_URL ??
-  process.env.APPOINTMENT_TEST_DATABASE_URL ??
-  process.env.QUEUE_LIFECYCLE_TEST_DATABASE_URL;
-
-if (!testDatabaseUrl) {
-  throw new Error(
-    "Set REVIEWS_TEST_DATABASE_URL, NOTIFICATIONS_TEST_DATABASE_URL, ACTIVITY_TEST_DATABASE_URL, APPOINTMENT_TEST_DATABASE_URL, or QUEUE_LIFECYCLE_TEST_DATABASE_URL to a dedicated test database",
-  );
-}
-if (!testDatabaseUrl.includes("flowguard_test")) {
-  throw new Error("Refusing to run reviews tests outside flowguard_test");
-}
-
-process.env.DATABASE_URL = testDatabaseUrl;
+initTestDatabase();
 process.env.NODE_ENV = "test";
 
+const { prisma } = await import("../src/lib/prisma.js");
 const { app } = await import("../src/app.js");
 
 const prefix = `reviews-test-${randomUUID()}`;
@@ -444,6 +428,7 @@ after(async () => {
   await prisma.user.deleteMany({
     where: { id: { in: userIds } },
   });
+  await prisma.$disconnect();
 });
 
 test("eligible queue & appointment reviews, eligibility enforcement, duplicate & concurrent duplicate prevention", async () => {

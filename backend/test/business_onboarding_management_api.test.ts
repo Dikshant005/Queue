@@ -1,4 +1,3 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -17,28 +16,10 @@ import {
   QueueStaffRole,
   StaffInvitationStatus,
 } from "../generated/prisma/enums.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 import { generateAccessToken } from "../src/utils/jwt_utils.js";
 
-const resolveTestDatabaseUrl = (): string => {
-  const explicit =
-    process.env.BUSINESS_MANAGEMENT_TEST_DATABASE_URL ??
-    process.env.QUEUE_STAFF_TEST_DATABASE_URL;
-  if (explicit) return explicit;
-  const fallback = new URL(process.env.DATABASE_URL ?? "");
-  fallback.pathname = "/flowguard_test";
-  return fallback.toString();
-};
-
-const testDatabaseUrl = resolveTestDatabaseUrl();
-const testDatabaseName = decodeURIComponent(
-  new URL(testDatabaseUrl).pathname.slice(1),
-);
-if (!/(^|[_-])test($|[_-])/i.test(testDatabaseName)) {
-  throw new Error(
-    "Business management tests must run against a dedicated test database",
-  );
-}
-process.env.DATABASE_URL = testDatabaseUrl;
+initTestDatabase();
 
 const { prisma } = await import("../src/lib/prisma.js");
 const { app } = await import("../src/app.js");
@@ -148,6 +129,7 @@ after(async () => {
     });
   }
   if (server) {
+    server.closeAllConnections();
     await new Promise<void>((resolve, reject) =>
       server!.close((err) => (err ? reject(err) : resolve())),
     );

@@ -1,29 +1,12 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import { BusinessVerificationStatus } from "../generated/prisma/enums.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 
-const testDatabaseUrl =
-  process.env.VISIBILITY_HARDENING_TEST_DATABASE_URL ??
-  process.env.ADMIN_VERIFICATION_TEST_DATABASE_URL ??
-  process.env.BUSINESS_MANAGEMENT_TEST_DATABASE_URL ??
-  process.env.QUEUE_INFO_TEST_DATABASE_URL;
-if (!testDatabaseUrl) {
-  throw new Error(
-    "Set VISIBILITY_HARDENING_TEST_DATABASE_URL or another dedicated test database URL",
-  );
-}
-
-const testDatabaseName = decodeURIComponent(
-  new URL(testDatabaseUrl).pathname.slice(1),
-);
-if (!/(^|[_-])test($|[_-])/i.test(testDatabaseName)) {
-  throw new Error("The test database URL must point to a dedicated test database");
-}
-process.env.DATABASE_URL = testDatabaseUrl;
+initTestDatabase();
 
 const { prisma } = await import("../src/lib/prisma.js");
 const { generateAccessToken } = await import("../src/utils/jwt_utils.js");
@@ -307,6 +290,7 @@ before(async () => {
 
 after(async () => {
   if (server) {
+    server.closeAllConnections();
     await new Promise<void>((resolve, reject) => {
       server!.close((err) => (err ? reject(err) : resolve()));
     });

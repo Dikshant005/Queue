@@ -1,32 +1,12 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
+import { initTestDatabase } from "./helpers/test_db.js";
 import { generateAccessToken } from "../src/utils/jwt_utils.js";
 
-const testDatabaseUrl =
-  process.env.CUSTOMER_QUEUE_TEST_DATABASE_URL ??
-  process.env.QUEUE_CANCELLATION_TEST_DATABASE_URL ??
-  process.env.QUEUE_LIFECYCLE_TEST_DATABASE_URL ??
-  process.env.QUEUE_SUBMISSION_TEST_DATABASE_URL ??
-  process.env.QUEUE_INFO_TEST_DATABASE_URL;
-if (!testDatabaseUrl) {
-  throw new Error(
-    "Set CUSTOMER_QUEUE_TEST_DATABASE_URL or another dedicated test database URL",
-  );
-}
-
-const testDatabaseName = decodeURIComponent(
-  new URL(testDatabaseUrl).pathname.slice(1),
-);
-if (!/(^|[_-])test($|[_-])/i.test(testDatabaseName)) {
-  throw new Error(
-    "The customer queue test database URL must point to a dedicated test database",
-  );
-}
-process.env.DATABASE_URL = testDatabaseUrl;
+initTestDatabase();
 
 const { prisma } = await import("../src/lib/prisma.js");
 const { app } = await import("../src/app.js");

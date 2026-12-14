@@ -1,4 +1,3 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -8,27 +7,10 @@ import {
   QueuePermission,
   QueueStaffRole,
 } from "../generated/prisma/enums.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 import { generateAccessToken } from "../src/utils/jwt_utils.js";
 
-const testDatabaseUrl =
-  process.env.APPOINTMENT_TEST_DATABASE_URL ??
-  process.env.QUEUE_APPOINTMENT_CHECKIN_TEST_DATABASE_URL ??
-  process.env.QUEUE_LIFECYCLE_TEST_DATABASE_URL;
-if (!testDatabaseUrl) {
-  throw new Error(
-    "Set APPOINTMENT_TEST_DATABASE_URL, QUEUE_APPOINTMENT_CHECKIN_TEST_DATABASE_URL, or QUEUE_LIFECYCLE_TEST_DATABASE_URL to a dedicated test database",
-  );
-}
-
-const testDatabaseName = decodeURIComponent(
-  new URL(testDatabaseUrl).pathname.slice(1),
-);
-if (!/(^|[_-])test($|[_-])/i.test(testDatabaseName)) {
-  throw new Error(
-    "The appointment test database URL must point to a dedicated test database",
-  );
-}
-process.env.DATABASE_URL = testDatabaseUrl;
+initTestDatabase();
 
 const { prisma } = await import("../src/lib/prisma.js");
 const { app } = await import("../src/app.js");

@@ -1,13 +1,17 @@
+import { randomUUID, timingSafeEqual } from "crypto";
 import type { Prisma } from "../../generated/prisma/client.js";
+import { getOtpResendCooldownMs } from "../config/env_config.js";
 import { prisma } from "../lib/prisma.js";
 import {
   generateAccessToken,
-  generateRefreshToken,
+  generateSessionRefreshToken,
   hashRefreshToken,
+  parseRefreshTokenSessionId,
 } from "../utils/jwt_utils.js";
 import {
   generateOtp,
-  getLatestOtpRequest,
+  getLatestActiveOtpForCooldown,
+  getLatestSentOtpRequest,
   hasExceededOtpAttempts,
   isOtpExpired,
   lockOtpRequestsForPhone,
@@ -17,12 +21,24 @@ import {
   verifyOtpHash,
 } from "./otp_service.js";
 import {
+  getTextplateConfiguration,
+  refundTextplateTrialSend,
   reserveTextplateTrialSend,
   sendTextplateSms,
 } from "./textplate_sms_provider.js";
 import { getDevelopmentOtpTestCode } from "../utils/development_otp.js";
 
 type AuthSessionClient = Pick<Prisma.TransactionClient, "authSession">;
+
+const hashesEqual = (left: string, right: string): boolean => {
+  const leftBuffer = Buffer.from(left, "utf8");
+  const rightBuffer = Buffer.from(right, "utf8");
+  if (leftBuffer.length !== rightBuffer.length) {
+    return false;
+  }
+
+  return timingSafeEqual(leftBuffer, rightBuffer);
+};
 
 const refreshExpiry = (from: Date = new Date()): Date => {
   const configuredLifetime = process.env.REFRESH_TOKEN_EXPIRES_IN;
@@ -48,10 +64,12 @@ const createAuthSessionWithClient = async (
   client: AuthSessionClient,
   userId: string,
 ): Promise<string> => {
-  const refreshToken = generateRefreshToken();
+  const sessionId = randomUUID();
+  const refreshToken = generateSessionRefreshToken(sessionId);
 
   await client.authSession.create({
     data: {
+      id: sessionId,
       userId,
       refreshTokenHash: hashRefreshToken(refreshToken),
       expiresAt: refreshExpiry(),
@@ -69,6 +87,7 @@ export const createAuthSession = async (userId: string): Promise<string> => {
 export type RefreshAuthSessionResult =
   | { status: "SESSION_NOT_FOUND" }
   | { status: "SESSION_REVOKED" }
+  | { status: "REFRESH_TOKEN_REUSED" }
   | { status: "SESSION_EXPIRED" }
   | { status: "SESSION_ROTATION_CONFLICT" }
   | {
@@ -78,58 +97,160 @@ export type RefreshAuthSessionResult =
       expiresAt: Date;
     };
 
+export type RefreshSessionRecord = {
+  id: string;
+  userId: string;
+  refreshTokenHash: string;
+  expiresAt: Date;
+  revokedAt: Date | null;
+  user?: { status: string } | null;
+};
+
+export type RefreshSessionStore = {
+  findById: (id: string) => Promise<RefreshSessionRecord | null>;
+  findByTokenHash: (hash: string) => Promise<RefreshSessionRecord | null>;
+  revokeById: (id: string, revokedAt: Date) => Promise<void>;
+  rotate: (params: {
+    id: string;
+    expectedHash: string;
+    nextHash: string;
+    rotatedAt: Date;
+    nextExpiresAt: Date;
+  }) => Promise<number>;
+};
+
+export type RefreshAuthSessionDeps = {
+  runTransaction: <T>(
+    fn: (store: RefreshSessionStore) => Promise<T>,
+  ) => Promise<T>;
+  generateAccessToken: (userId: string) => Promise<string>;
+  generateSessionRefreshToken: (sessionId: string) => string;
+  now: () => Date;
+};
+
+const defaultRunRefreshTransaction = <T>(
+  fn: (store: RefreshSessionStore) => Promise<T>,
+): Promise<T> => {
+  return prisma.$transaction((transaction) => {
+    const store: RefreshSessionStore = {
+      findById: (id) =>
+        transaction.authSession.findUnique({
+          where: { id },
+          select: {
+            id: true,
+            userId: true,
+            refreshTokenHash: true,
+            expiresAt: true,
+            revokedAt: true,
+            user: { select: { status: true } },
+          },
+        }),
+      findByTokenHash: (refreshTokenHash) =>
+        transaction.authSession.findFirst({
+          where: { refreshTokenHash },
+          select: {
+            id: true,
+            userId: true,
+            refreshTokenHash: true,
+            expiresAt: true,
+            revokedAt: true,
+            user: { select: { status: true } },
+          },
+        }),
+      revokeById: async (id, revokedAt) => {
+        await transaction.authSession.updateMany({
+          where: { id, revokedAt: null },
+          data: { revokedAt },
+        });
+      },
+      rotate: async ({
+        id,
+        expectedHash,
+        nextHash,
+        rotatedAt,
+        nextExpiresAt,
+      }) => {
+        const update = await transaction.authSession.updateMany({
+          where: {
+            id,
+            refreshTokenHash: expectedHash,
+            revokedAt: null,
+            expiresAt: { gt: rotatedAt },
+          },
+          data: {
+            refreshTokenHash: nextHash,
+            expiresAt: nextExpiresAt,
+          },
+        });
+        return update.count;
+      },
+    };
+
+    return fn(store);
+  });
+};
+
 export const refreshAuthSession = async (
   refreshToken: string,
+  deps: Partial<RefreshAuthSessionDeps> = {},
 ): Promise<RefreshAuthSessionResult> => {
   const currentTokenHash = hashRefreshToken(refreshToken);
+  const parsedSessionId = parseRefreshTokenSessionId(refreshToken);
+  const runTransaction = deps.runTransaction ?? defaultRunRefreshTransaction;
+  const createAccessToken = deps.generateAccessToken ?? generateAccessToken;
+  const createNextRefreshToken =
+    deps.generateSessionRefreshToken ?? generateSessionRefreshToken;
+  const nowFn = deps.now ?? (() => new Date());
 
-  return prisma.$transaction(async (transaction) => {
-    const session = await transaction.authSession.findFirst({
-      where: { refreshTokenHash: currentTokenHash },
-      select: {
-        id: true,
-        userId: true,
-        expiresAt: true,
-        revokedAt: true,
-      },
-    });
+  return runTransaction(async (store) => {
+    const session = parsedSessionId
+      ? await store.findById(parsedSessionId)
+      : await store.findByTokenHash(currentTokenHash);
 
     if (!session) {
       return { status: "SESSION_NOT_FOUND" };
+    }
+
+    if (session.user && session.user.status !== "active") {
+      if (!session.revokedAt) {
+        await store.revokeById(session.id, nowFn());
+      }
+      return { status: "SESSION_REVOKED" };
     }
 
     if (session.revokedAt) {
       return { status: "SESSION_REVOKED" };
     }
 
-    const checkedAt = new Date();
+    if (!hashesEqual(session.refreshTokenHash, currentTokenHash)) {
+      // Previously rotated or tampered refresh token presented for an active session: revoke only this compromised session.
+      await store.revokeById(session.id, nowFn());
+      return { status: "REFRESH_TOKEN_REUSED" };
+    }
+
+    const checkedAt = nowFn();
     if (session.expiresAt <= checkedAt) {
       return { status: "SESSION_EXPIRED" };
     }
 
-    const nextRefreshToken = generateRefreshToken();
+    const nextRefreshToken = createNextRefreshToken(session.id);
     const nextRefreshTokenHash = hashRefreshToken(nextRefreshToken);
-    const accessToken = await generateAccessToken(session.userId);
-    const rotatedAt = new Date();
+    const accessToken = await createAccessToken(session.userId);
+    const rotatedAt = nowFn();
     if (session.expiresAt <= rotatedAt) {
       return { status: "SESSION_EXPIRED" };
     }
 
     const nextExpiresAt = refreshExpiry(rotatedAt);
-    const update = await transaction.authSession.updateMany({
-      where: {
-        id: session.id,
-        refreshTokenHash: currentTokenHash,
-        revokedAt: null,
-        expiresAt: { gt: rotatedAt },
-      },
-      data: {
-        refreshTokenHash: nextRefreshTokenHash,
-        expiresAt: nextExpiresAt,
-      },
+    const updatedCount = await store.rotate({
+      id: session.id,
+      expectedHash: currentTokenHash,
+      nextHash: nextRefreshTokenHash,
+      rotatedAt,
+      nextExpiresAt,
     });
 
-    if (update.count !== 1) {
+    if (updatedCount !== 1) {
       return { status: "SESSION_ROTATION_CONFLICT" };
     }
 
@@ -144,8 +265,9 @@ export const refreshAuthSession = async (
 
 export const revokeAuthSession = async (
   refreshToken: string,
+  client: AuthSessionClient = prisma,
 ): Promise<boolean> => {
-  const result = await prisma.authSession.updateMany({
+  const result = await client.authSession.updateMany({
     where: {
       refreshTokenHash: hashRefreshToken(refreshToken),
       revokedAt: null,
@@ -172,64 +294,256 @@ type OtpRequestStoredResult = {
 export type SendSignupOtpResult =
   | OtpRequestStoredResult
   | { status: "PHONE_ALREADY_REGISTERED" }
+  | { status: "OTP_RESEND_COOLDOWN"; retryAfterSeconds: number }
   | { status: "SMS_QUOTA_EXHAUSTED" }
   | { status: "SMS_DELIVERY_FAILED" };
 
-const deliverOtpRequest = async (
+export type DeliverOtpDeps = {
+  getTextplateConfiguration: typeof getTextplateConfiguration;
+  reserveTextplateTrialSend: typeof reserveTextplateTrialSend;
+  refundTextplateTrialSend: typeof refundTextplateTrialSend;
+  sendTextplateSms: (phone: string, otp: string) => Promise<void>;
+  updateOtpDeliveryStatus: (
+    id: string,
+    deliveryStatus: "sent" | "failed",
+  ) => Promise<void>;
+};
+
+const markOtpDeliveryFailedSafely = async (
+  updateStatus: DeliverOtpDeps["updateOtpDeliveryStatus"],
+  requestId: string,
+): Promise<void> => {
+  try {
+    await updateStatus(requestId, "failed");
+  } catch {
+    // Do not mask upstream delivery or configuration failure.
+  }
+};
+
+export const deliverOtpRequest = async (
   phone: string,
   otp: string,
   request: OtpRequestStoredResult,
   isTestOtp: boolean,
+  deps: Partial<DeliverOtpDeps> = {},
 ): Promise<
   | OtpRequestStoredResult
   | { status: "SMS_QUOTA_EXHAUSTED" }
   | { status: "SMS_DELIVERY_FAILED" }
 > => {
+  const getConfig =
+    deps.getTextplateConfiguration ?? getTextplateConfiguration;
+  const reserveQuota =
+    deps.reserveTextplateTrialSend ?? reserveTextplateTrialSend;
+  const refundQuota = deps.refundTextplateTrialSend ?? refundTextplateTrialSend;
+  const sendSms = deps.sendTextplateSms ?? sendTextplateSms;
+  const updateStatus = deps.updateOtpDeliveryStatus ?? updateOtpDeliveryStatus;
+
   if (isTestOtp) {
-    await updateOtpDeliveryStatus(request.requestId, "sent");
+    await updateStatus(request.requestId, "sent");
     return request;
   }
 
-  const reserved = await reserveTextplateTrialSend();
+  try {
+    getConfig();
+  } catch {
+    await markOtpDeliveryFailedSafely(updateStatus, request.requestId);
+    return { status: "SMS_DELIVERY_FAILED" };
+  }
+
+  let reserved = false;
+  try {
+    reserved = await reserveQuota();
+  } catch {
+    await markOtpDeliveryFailedSafely(updateStatus, request.requestId);
+    return { status: "SMS_DELIVERY_FAILED" };
+  }
+
   if (!reserved) {
-    await updateOtpDeliveryStatus(request.requestId, "failed");
+    await markOtpDeliveryFailedSafely(updateStatus, request.requestId);
     return { status: "SMS_QUOTA_EXHAUSTED" };
   }
 
   try {
-    await sendTextplateSms(phone, otp);
+    await sendSms(phone, otp);
   } catch {
-    await updateOtpDeliveryStatus(request.requestId, "failed");
+    try {
+      await refundQuota();
+    } catch {
+      // Preserve delivery failure handling even if refund update fails.
+    }
+    await markOtpDeliveryFailedSafely(updateStatus, request.requestId);
     return { status: "SMS_DELIVERY_FAILED" };
   }
 
-  await updateOtpDeliveryStatus(request.requestId, "sent");
+  await updateStatus(request.requestId, "sent");
   return request;
+};
+
+export type OtpServiceTx = {
+  lockOtpRequestsForPhone: (phone: string) => Promise<void>;
+  getLatestSentOtpRequest: (
+    phone: string,
+  ) => ReturnType<typeof getLatestSentOtpRequest>;
+  getLatestActiveOtpForCooldown?: (
+    phone: string,
+  ) => ReturnType<typeof getLatestActiveOtpForCooldown>;
+  storeOtpRequest: (
+    phone: string,
+    otp: string,
+    purpose: "signup" | "login",
+    fullName: string | null,
+  ) => ReturnType<typeof storeOtpRequest>;
+  findUserByPhone: (
+    phone: string,
+  ) => Promise<{ id: string; fullName: string; phone: string; status: string } | null>;
+  createUser: (data: {
+    fullName: string;
+    phone: string;
+  }) => Promise<AuthenticatedCustomer>;
+  incrementOtpAttempts: (params: {
+    id: string;
+    phone: string;
+    attemptedAt: Date;
+  }) => Promise<number>;
+  consumeOtpRequest: (params: {
+    id: string;
+    phone: string;
+    verifiedAt: Date;
+  }) => Promise<number>;
+  createAuthSession: (userId: string) => Promise<string>;
+};
+
+export type OtpAuthDeps = {
+  runTransaction: <T>(fn: (tx: OtpServiceTx) => Promise<T>) => Promise<T>;
+  deliverOtpRequest: typeof deliverOtpRequest;
+  generateAccessToken: typeof generateAccessToken;
+  getOtpResendCooldownMs: () => number;
+  now: () => Date;
+};
+
+const defaultRunOtpTransaction = <T>(
+  fn: (tx: OtpServiceTx) => Promise<T>,
+): Promise<T> => {
+  return prisma.$transaction((transaction) => {
+    const tx: OtpServiceTx = {
+      lockOtpRequestsForPhone: (phone) =>
+        lockOtpRequestsForPhone(transaction, phone),
+      getLatestSentOtpRequest: (phone) =>
+        getLatestSentOtpRequest(phone, transaction),
+      getLatestActiveOtpForCooldown: (phone) =>
+        getLatestActiveOtpForCooldown(phone, transaction),
+      storeOtpRequest: (phone, otp, purpose, fullName) =>
+        storeOtpRequest(phone, otp, purpose, fullName, transaction),
+      findUserByPhone: (phone) =>
+        transaction.user.findUnique({
+          where: { phone },
+          select: { id: true, fullName: true, phone: true, status: true },
+        }),
+      createUser: (data) =>
+        transaction.user.create({
+          data,
+          select: { id: true, fullName: true, phone: true },
+        }),
+      incrementOtpAttempts: async ({ id, phone, attemptedAt }) => {
+        const result = await transaction.otpRequest.updateMany({
+          where: {
+            id,
+            phone,
+            isVerified: false,
+            attempts: { lt: MAX_OTP_ATTEMPTS },
+            expiresAt: { gt: attemptedAt },
+          },
+          data: { attempts: { increment: 1 } },
+        });
+        return result.count;
+      },
+      consumeOtpRequest: async ({ id, phone, verifiedAt }) => {
+        const result = await transaction.otpRequest.updateMany({
+          where: {
+            id,
+            phone,
+            isVerified: false,
+            attempts: { lt: MAX_OTP_ATTEMPTS },
+            expiresAt: { gt: verifiedAt },
+          },
+          data: { isVerified: true },
+        });
+        return result.count;
+      },
+      createAuthSession: (userId) =>
+        createAuthSessionWithClient(transaction, userId),
+    };
+
+    return fn(tx);
+  });
+};
+
+const checkOtpResendCooldown = async (
+  latestSent: Awaited<ReturnType<typeof getLatestSentOtpRequest>>,
+  cooldownMs: number,
+  now: Date,
+): Promise<{ status: "OTP_RESEND_COOLDOWN"; retryAfterSeconds: number } | null> => {
+  if (cooldownMs <= 0) {
+    return null;
+  }
+
+  if (!latestSent || latestSent.isVerified || latestSent.expiresAt <= now) {
+    return null;
+  }
+
+  const elapsedMs = now.getTime() - latestSent.createdAt.getTime();
+  if (elapsedMs < cooldownMs) {
+    const retryAfterSeconds = Math.max(
+      1,
+      Math.ceil((cooldownMs - elapsedMs) / 1000),
+    );
+    return {
+      status: "OTP_RESEND_COOLDOWN",
+      retryAfterSeconds,
+    };
+  }
+
+  return null;
 };
 
 export const sendSignupOtp = async (
   fullName: string,
   phone: string,
+  deps: Partial<OtpAuthDeps> = {},
 ): Promise<SendSignupOtpResult> => {
-  const request = await prisma.$transaction(async (transaction) => {
-    await lockOtpRequestsForPhone(transaction, phone);
+  const runTransaction = deps.runTransaction ?? defaultRunOtpTransaction;
+  const deliverOtp = deps.deliverOtpRequest ?? deliverOtpRequest;
+  const resolveCooldownMs = deps.getOtpResendCooldownMs ?? getOtpResendCooldownMs;
+  const nowFn = deps.now ?? (() => new Date());
 
-    const user = await transaction.user.findUnique({
-      where: { phone },
-      select: { id: true },
-    });
+  const request = await runTransaction(async (tx) => {
+    await tx.lockOtpRequestsForPhone(phone);
+
+    const user = await tx.findUserByPhone(phone);
     if (user) {
       return { status: "PHONE_ALREADY_REGISTERED" as const };
     }
 
+    const latestForCooldown = await (
+      tx.getLatestActiveOtpForCooldown ?? tx.getLatestSentOtpRequest
+    )(phone);
+    const cooldown = await checkOtpResendCooldown(
+      latestForCooldown,
+      resolveCooldownMs(),
+      nowFn(),
+    );
+    if (cooldown) {
+      return cooldown;
+    }
+
     const testOtp = getDevelopmentOtpTestCode(phone);
     const otp = testOtp ?? generateOtp();
-    const storedRequest = await storeOtpRequest(
+    const storedRequest = await tx.storeOtpRequest(
       phone,
       otp,
       "signup",
       fullName,
-      transaction,
     );
     return {
       status: "OTP_SENT" as const,
@@ -239,11 +553,11 @@ export const sendSignupOtp = async (
       expiresAt: storedRequest.expiresAt,
     };
   });
-  if (request.status === "PHONE_ALREADY_REGISTERED") {
+  if (request.status !== "OTP_SENT") {
     return request;
   }
 
-  return deliverOtpRequest(
+  return deliverOtp(
     phone,
     request.otp,
     {
@@ -258,31 +572,50 @@ export const sendSignupOtp = async (
 export type SendLoginOtpResult =
   | OtpRequestStoredResult
   | { status: "CUSTOMER_NOT_FOUND" }
+  | { status: "ACCOUNT_INACTIVE" }
+  | { status: "OTP_RESEND_COOLDOWN"; retryAfterSeconds: number }
   | { status: "SMS_QUOTA_EXHAUSTED" }
   | { status: "SMS_DELIVERY_FAILED" };
 
 export const sendLoginOtp = async (
   phone: string,
+  deps: Partial<OtpAuthDeps> = {},
 ): Promise<SendLoginOtpResult> => {
-  const request = await prisma.$transaction(async (transaction) => {
-    await lockOtpRequestsForPhone(transaction, phone);
+  const runTransaction = deps.runTransaction ?? defaultRunOtpTransaction;
+  const deliverOtp = deps.deliverOtpRequest ?? deliverOtpRequest;
+  const resolveCooldownMs = deps.getOtpResendCooldownMs ?? getOtpResendCooldownMs;
+  const nowFn = deps.now ?? (() => new Date());
 
-    const user = await transaction.user.findUnique({
-      where: { phone },
-      select: { id: true },
-    });
+  const request = await runTransaction(async (tx) => {
+    await tx.lockOtpRequestsForPhone(phone);
+
+    const user = await tx.findUserByPhone(phone);
     if (!user) {
       return { status: "CUSTOMER_NOT_FOUND" as const };
+    }
+    if (user.status !== "active") {
+      return { status: "ACCOUNT_INACTIVE" as const };
+    }
+
+    const latestForCooldown = await (
+      tx.getLatestActiveOtpForCooldown ?? tx.getLatestSentOtpRequest
+    )(phone);
+    const cooldown = await checkOtpResendCooldown(
+      latestForCooldown,
+      resolveCooldownMs(),
+      nowFn(),
+    );
+    if (cooldown) {
+      return cooldown;
     }
 
     const testOtp = getDevelopmentOtpTestCode(phone);
     const otp = testOtp ?? generateOtp();
-    const storedRequest = await storeOtpRequest(
+    const storedRequest = await tx.storeOtpRequest(
       phone,
       otp,
       "login",
       null,
-      transaction,
     );
     return {
       status: "OTP_SENT" as const,
@@ -292,11 +625,11 @@ export const sendLoginOtp = async (
       expiresAt: storedRequest.expiresAt,
     };
   });
-  if (request.status === "CUSTOMER_NOT_FOUND") {
+  if (request.status !== "OTP_SENT") {
     return request;
   }
 
-  return deliverOtpRequest(
+  return deliverOtp(
     phone,
     request.otp,
     {
@@ -322,6 +655,7 @@ export type OtpVerificationResult =
   | { status: "INVALID_OTP" }
   | { status: "PHONE_ALREADY_REGISTERED" }
   | { status: "CUSTOMER_NOT_FOUND" }
+  | { status: "ACCOUNT_INACTIVE" }
   | {
       status: "AUTHENTICATED";
       accessToken: string;
@@ -332,16 +666,17 @@ export type OtpVerificationResult =
 export const verifyCustomerOtp = async (
   phone: string,
   otp: string,
+  deps: Partial<OtpAuthDeps> = {},
 ): Promise<OtpVerificationResult> => {
-  return prisma.$transaction(async (transaction) => {
-    await lockOtpRequestsForPhone(transaction, phone);
+  const runTransaction = deps.runTransaction ?? defaultRunOtpTransaction;
+  const createAccessToken = deps.generateAccessToken ?? generateAccessToken;
+  const nowFn = deps.now ?? (() => new Date());
 
-    const request = await getLatestOtpRequest(phone, transaction);
+  return runTransaction(async (tx) => {
+    await tx.lockOtpRequestsForPhone(phone);
+
+    const request = await tx.getLatestSentOtpRequest(phone);
     if (!request) {
-      return { status: "OTP_NOT_FOUND" };
-    }
-
-    if (request.deliveryStatus !== "sent") {
       return { status: "OTP_NOT_FOUND" };
     }
 
@@ -349,7 +684,7 @@ export const verifyCustomerOtp = async (
       return { status: "OTP_ALREADY_USED" };
     }
 
-    if (isOtpExpired(request.expiresAt)) {
+    if (request.expiresAt <= nowFn()) {
       return { status: "OTP_EXPIRED" };
     }
 
@@ -358,23 +693,18 @@ export const verifyCustomerOtp = async (
     }
 
     if (!verifyOtpHash(otp, request.otpHash)) {
-      const attemptedAt = new Date();
+      const attemptedAt = nowFn();
       if (request.expiresAt <= attemptedAt) {
         return { status: "OTP_EXPIRED" };
       }
 
-      const attemptUpdate = await transaction.otpRequest.updateMany({
-        where: {
-          id: request.id,
-          phone,
-          isVerified: false,
-          attempts: { lt: MAX_OTP_ATTEMPTS },
-          expiresAt: { gt: attemptedAt },
-        },
-        data: { attempts: { increment: 1 } },
+      const attemptUpdateCount = await tx.incrementOtpAttempts({
+        id: request.id,
+        phone,
+        attemptedAt,
       });
 
-      if (attemptUpdate.count !== 1) {
+      if (attemptUpdateCount !== 1) {
         return { status: "OTP_ALREADY_USED" };
       }
 
@@ -382,48 +712,40 @@ export const verifyCustomerOtp = async (
     }
 
     let signupFullName: string | null = null;
-    let loginUser: AuthenticatedCustomer | null = null;
+    let loginUser: (AuthenticatedCustomer & { status: string }) | null = null;
     if (request.purpose === "signup") {
       signupFullName = request.fullName;
       if (!signupFullName) {
         throw new Error("Signup OTP request is missing its full name.");
       }
 
-      const existingUser = await transaction.user.findUnique({
-        where: { phone },
-        select: { id: true },
-      });
+      const existingUser = await tx.findUserByPhone(phone);
       if (existingUser) {
         return { status: "PHONE_ALREADY_REGISTERED" };
       }
     } else if (request.purpose === "login") {
-      loginUser = await transaction.user.findUnique({
-        where: { phone },
-        select: { id: true, fullName: true, phone: true },
-      });
+      loginUser = await tx.findUserByPhone(phone);
       if (!loginUser) {
         return { status: "CUSTOMER_NOT_FOUND" };
+      }
+      if (loginUser.status !== "active") {
+        return { status: "ACCOUNT_INACTIVE" };
       }
     } else {
       throw new Error(`Unsupported OTP purpose: ${request.purpose}`);
     }
 
-    const verifiedAt = new Date();
+    const verifiedAt = nowFn();
     if (request.expiresAt <= verifiedAt) {
       return { status: "OTP_EXPIRED" };
     }
 
-    const consume = await transaction.otpRequest.updateMany({
-      where: {
-        id: request.id,
-        phone,
-        isVerified: false,
-        attempts: { lt: MAX_OTP_ATTEMPTS },
-        expiresAt: { gt: verifiedAt },
-      },
-      data: { isVerified: true },
+    const consumeCount = await tx.consumeOtpRequest({
+      id: request.id,
+      phone,
+      verifiedAt,
     });
-    if (consume.count !== 1) {
+    if (consumeCount !== 1) {
       return { status: "OTP_ALREADY_USED" };
     }
 
@@ -433,25 +755,23 @@ export const verifyCustomerOtp = async (
         throw new Error("Signup OTP request is missing its full name.");
       }
 
-      user = await transaction.user.create({
-        data: {
-          fullName: signupFullName,
-          phone,
-        },
-        select: { id: true, fullName: true, phone: true },
+      user = await tx.createUser({
+        fullName: signupFullName,
+        phone,
       });
     } else {
       if (!loginUser) {
         throw new Error("Login OTP customer was not found during verification.");
       }
-      user = loginUser;
+      user = {
+        id: loginUser.id,
+        fullName: loginUser.fullName,
+        phone: loginUser.phone,
+      };
     }
 
-    const refreshToken = await createAuthSessionWithClient(
-      transaction,
-      user.id,
-    );
-    const accessToken = await generateAccessToken(user.id);
+    const refreshToken = await tx.createAuthSession(user.id);
+    const accessToken = await createAccessToken(user.id);
 
     return {
       status: "AUTHENTICATED",

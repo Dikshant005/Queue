@@ -1,4 +1,3 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -8,24 +7,10 @@ import {
   QueuePermission,
   QueueStaffRole,
 } from "../generated/prisma/enums.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 import { generateAccessToken } from "../src/utils/jwt_utils.js";
 
-const testDatabaseUrl = process.env.QUEUE_LIFECYCLE_TEST_DATABASE_URL;
-if (!testDatabaseUrl) {
-  throw new Error(
-    "Set QUEUE_LIFECYCLE_TEST_DATABASE_URL to a dedicated test database",
-  );
-}
-
-const testDatabaseName = decodeURIComponent(
-  new URL(testDatabaseUrl).pathname.slice(1),
-);
-if (!/(^|[_-])test($|[_-])/i.test(testDatabaseName)) {
-  throw new Error(
-    "The queue lifecycle test database URL must point to a dedicated test database",
-  );
-}
-process.env.DATABASE_URL = testDatabaseUrl;
+initTestDatabase();
 
 const { prisma } = await import("../src/lib/prisma.js");
 const { app } = await import("../src/app.js");
@@ -133,7 +118,12 @@ const createFixture = async (
   );
 
   await prisma.business.create({
-    data: { id: businessId, name: `${prefix}-${label}-business` },
+    data: {
+      id: businessId,
+      name: `${prefix}-${label}-business`,
+      status: "active",
+      verificationStatus: "APPROVED",
+    },
   });
   await prisma.branch.create({
     data: {
@@ -581,7 +571,7 @@ test("call-next follows FIFO and persists an exact five-minute deadline", async 
   assert.equal(body.data.session.id, fixture.sessionId);
   assert.equal(
     new Date(body.data.responseDeadline).getTime() -
-      new Date(body.data.calledAt).getTime(),
+    new Date(body.data.calledAt).getTime(),
     5 * 60_000,
   );
 
@@ -734,9 +724,9 @@ test("skips move entries to the back without changing approval order or capacity
   assert.equal(skipEvent.actorStaffId, fixture.operator.branchStaffId);
   assert.equal(skipEvent.reason, "Customer was not ready");
   const tokenEvents = await prisma.queueTokenEvent.findMany({
-      where: { queueTokenId: first.tokenId! },
-      select: { previousStatus: true, newStatus: true },
-    });
+    where: { queueTokenId: first.tokenId! },
+    select: { previousStatus: true, newStatus: true },
+  });
   assert.deepEqual(
     tokenEvents
       .map(({ previousStatus, newStatus }) => `${previousStatus}->${newStatus}`)
@@ -1023,9 +1013,9 @@ test("presence and skip races produce one consistent transition", async () => {
     (persisted.status === "READY_FOR_SERVICE" &&
       persisted.presenceConfirmedAt !== null &&
       persisted.skipCount === 0) ||
-      (persisted.status === "WAITING" &&
-        persisted.presenceConfirmedAt === null &&
-        persisted.skipCount === 1),
+    (persisted.status === "WAITING" &&
+      persisted.presenceConfirmedAt === null &&
+      persisted.skipCount === 1),
   );
 });
 

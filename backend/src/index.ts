@@ -1,5 +1,6 @@
 import "dotenv/config";
 import { app } from "./app.js";
+import { validateRuntimeEnvironment } from "./config/env_config.js";
 import { prisma } from "./lib/prisma.js";
 import {
   startDefaultNoShowWorker,
@@ -9,6 +10,8 @@ import {
   startDefaultNotificationWorker,
   stopDefaultNotificationWorker,
 } from "./workers/notification_worker.js";
+
+validateRuntimeEnvironment();
 
 const port = Number(process.env.PORT ?? 3000);
 

@@ -32,6 +32,7 @@ const verificationStatusCode: Record<OtpFailureStatus, number> = {
   INVALID_OTP: 400,
   PHONE_ALREADY_REGISTERED: 409,
   CUSTOMER_NOT_FOUND: 404,
+  ACCOUNT_INACTIVE: 403,
 };
 
 type RefreshFailureStatus = Exclude<
@@ -42,6 +43,7 @@ type RefreshFailureStatus = Exclude<
 const refreshStatusCode: Record<RefreshFailureStatus, number> = {
   SESSION_NOT_FOUND: 401,
   SESSION_REVOKED: 401,
+  REFRESH_TOKEN_REUSED: 401,
   SESSION_EXPIRED: 401,
   SESSION_ROTATION_CONFLICT: 409,
 };
@@ -53,6 +55,13 @@ export const sendSignupOtp = async (
   const result = await createSignupOtp(req.body.fullName, req.body.phone);
   if (result.status === "PHONE_ALREADY_REGISTERED") {
     return res.status(409).json({ status: result.status });
+  }
+  if (result.status === "OTP_RESEND_COOLDOWN") {
+    res.setHeader("Retry-After", String(result.retryAfterSeconds));
+    return res.status(429).json({
+      status: result.status,
+      retryAfterSeconds: result.retryAfterSeconds,
+    });
   }
   if (result.status === "SMS_QUOTA_EXHAUSTED") {
     return res.status(429).json({
@@ -77,6 +86,16 @@ export const sendLoginOtp = async (
   const result = await createLoginOtp(req.body.phone);
   if (result.status === "CUSTOMER_NOT_FOUND") {
     return res.status(404).json({ status: result.status });
+  }
+  if (result.status === "ACCOUNT_INACTIVE") {
+    return res.status(403).json({ status: result.status });
+  }
+  if (result.status === "OTP_RESEND_COOLDOWN") {
+    res.setHeader("Retry-After", String(result.retryAfterSeconds));
+    return res.status(429).json({
+      status: result.status,
+      retryAfterSeconds: result.retryAfterSeconds,
+    });
   }
   if (result.status === "SMS_QUOTA_EXHAUSTED") {
     return res.status(429).json({

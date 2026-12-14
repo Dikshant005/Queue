@@ -1,4 +1,3 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -10,32 +9,16 @@ import {
   QueuePermission,
   QueueStaffRole,
 } from "../generated/prisma/enums.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 import { generateAccessToken } from "../src/utils/jwt_utils.js";
 
-const resolveTestDatabaseUrl = (): string => {
-  const explicit =
-    process.env.ACCESS_CONTEXT_TEST_DATABASE_URL ??
-    process.env.BUSINESS_MANAGEMENT_TEST_DATABASE_URL ??
-    process.env.ADMIN_VERIFICATION_TEST_DATABASE_URL;
-  if (explicit) return explicit;
-  const fallback = new URL(process.env.DATABASE_URL ?? "");
-  fallback.pathname = "/flowguard_test";
-  return fallback.toString();
-};
-
-const testDatabaseUrl = resolveTestDatabaseUrl();
-const testDatabaseName = decodeURIComponent(
-  new URL(testDatabaseUrl).pathname.slice(1),
-);
-if (!/(^|[_-])test($|[_-])/i.test(testDatabaseName)) {
-  throw new Error(
-    "Access context tests must run against a dedicated test database",
-  );
-}
-process.env.DATABASE_URL = testDatabaseUrl;
+initTestDatabase();
 
 const { prisma } = await import("../src/lib/prisma.js");
 const { app } = await import("../src/app.js");
+const { getUserAccessContext } = await import(
+  "../src/services/access_context_service.js"
+);
 const { provisionSuperAdmin, revokeSuperAdmin } = await import(
   "../src/services/platform_admin_identity_service.js"
 );
@@ -100,6 +83,7 @@ after(async () => {
     });
   }
   if (server) {
+    server.closeAllConnections();
     await new Promise<void>((resolve, reject) => {
       server!.close((err) => (err ? reject(err) : resolve()));
     });
@@ -513,15 +497,16 @@ test("excludes fully revoked/removed staff memberships and inactive users", asyn
     "/api/v1/auth/access-context",
     inactiveUser.token,
   );
-  assert.equal(inactiveRes.status, 200);
-  const inactiveData = inactiveRes.body.data as {
-    platformAdmin: unknown;
-    ownedBusinesses: unknown[];
-    staffMemberships: unknown[];
-  };
-  assert.equal(inactiveData.platformAdmin, null);
-  assert.deepEqual(inactiveData.ownedBusinesses, []);
-  assert.deepEqual(inactiveData.staffMemberships, []);
+  assert.equal(inactiveRes.status, 401);
+  assert.equal(inactiveRes.body.status, "UNAUTHORIZED");
+
+  const inactiveServiceRes = await getUserAccessContext(inactiveUser.id);
+  assert.equal(inactiveServiceRes.status, "OK");
+  if (inactiveServiceRes.status === "OK") {
+    assert.equal(inactiveServiceRes.data.platformAdmin, null);
+    assert.deepEqual(inactiveServiceRes.data.ownedBusinesses, []);
+    assert.deepEqual(inactiveServiceRes.data.staffMemberships, []);
+  }
 });
 
 test("identifies active SUPER_ADMIN independently of business ownership and drops revoked admin", async () => {

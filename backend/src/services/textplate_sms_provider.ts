@@ -4,7 +4,7 @@ import { getOtpExpiryMinutes } from "./otp_service.js";
 const TEXTPLATE_SEND_URL = "https://api.textplate.in/v1/send-sms";
 const REQUEST_TIMEOUT_MS = 10_000;
 
-const getTextplateConfiguration = () => {
+export const getTextplateConfiguration = () => {
   if (process.env.OTP_PROVIDER !== "textplate") {
     throw new Error("OTP_PROVIDER must be configured as textplate.");
   }
@@ -49,9 +49,18 @@ export const reserveTextplateTrialSend = async (): Promise<boolean> => {
   return reservations.length === 1;
 };
 
+export const refundTextplateTrialSend = async (): Promise<void> => {
+  await prisma.$executeRaw`
+    UPDATE "sms_trial_usage"
+    SET "reserved_sends" = GREATEST("reserved_sends" - 1, 0)
+    WHERE "id" = 1
+  `;
+};
+
 export const sendTextplateSms = async (
   phone: string,
   otp: string,
+  fetchFn: typeof fetch = fetch,
 ): Promise<void> => {
   if (!/^[6-9]\d{9}$/.test(phone)) {
     throw new Error("Phone number must be a valid 10-digit mobile number.");
@@ -68,7 +77,7 @@ export const sendTextplateSms = async (
     `${expiryMinutes} ${expiryMinutes === 1 ? "minute" : "minutes"}`,
   );
 
-  const response = await fetch(TEXTPLATE_SEND_URL, {
+  const response = await fetchFn(TEXTPLATE_SEND_URL, {
     method: "POST",
     headers: { Authorization: `Bearer ${apiToken}` },
     body: form,

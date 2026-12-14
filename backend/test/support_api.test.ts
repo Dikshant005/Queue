@@ -1,4 +1,3 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -11,30 +10,16 @@ import {
   SupportActorRole,
   SupportTicketStatus,
 } from "../generated/prisma/enums.js";
-import { prisma } from "../src/lib/prisma.js";
-import { notifySupportTicketCreated } from "../src/services/notification_events.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 import { generateAccessToken } from "../src/utils/jwt_utils.js";
 
-const testDatabaseUrl =
-  process.env.SUPPORT_TEST_DATABASE_URL ??
-  process.env.REVIEWS_TEST_DATABASE_URL ??
-  process.env.NOTIFICATIONS_TEST_DATABASE_URL ??
-  process.env.ACTIVITY_TEST_DATABASE_URL ??
-  process.env.APPOINTMENT_TEST_DATABASE_URL ??
-  process.env.QUEUE_LIFECYCLE_TEST_DATABASE_URL;
-
-if (!testDatabaseUrl) {
-  throw new Error(
-    "Set SUPPORT_TEST_DATABASE_URL, REVIEWS_TEST_DATABASE_URL, NOTIFICATIONS_TEST_DATABASE_URL, ACTIVITY_TEST_DATABASE_URL, APPOINTMENT_TEST_DATABASE_URL, or QUEUE_LIFECYCLE_TEST_DATABASE_URL to a dedicated test database",
-  );
-}
-if (!testDatabaseUrl.includes("flowguard_test")) {
-  throw new Error("Refusing to run support tests outside flowguard_test");
-}
-
-process.env.DATABASE_URL = testDatabaseUrl;
+initTestDatabase();
 process.env.NODE_ENV = "test";
 
+const { prisma } = await import("../src/lib/prisma.js");
+const { notifySupportTicketCreated } = await import(
+  "../src/services/notification_events.js"
+);
 const { app } = await import("../src/app.js");
 
 const prefix = `support-test-${randomUUID()}`;
@@ -68,7 +53,11 @@ const createUser = async (label: string) => {
 
 const createInteractionFixture = async (customerId: string) => {
   const business = await prisma.business.create({
-    data: { name: `${prefix} Biz ${seq}`, status: "active" },
+    data: {
+      name: `${prefix} Biz ${seq}`,
+      status: "active",
+      verificationStatus: "APPROVED",
+    },
     select: { id: true },
   });
   businessIds.push(business.id);
@@ -242,68 +231,72 @@ before(async () => {
 });
 
 after(async () => {
-  if (server) {
-    server.closeAllConnections();
-    await new Promise<void>((resolve, reject) => {
-      server!.close((error) => (error ? reject(error) : resolve()));
-    });
-  }
+  try {
+    if (server) {
+      server.closeAllConnections();
+      await new Promise<void>((resolve, reject) => {
+        server!.close((error) => (error ? reject(error) : resolve()));
+      });
+    }
 
-  await prisma.notificationOutbox.deleteMany({
-    where: { notification: { userId: { in: userIds } } },
-  });
-  await prisma.notification.deleteMany({
-    where: { userId: { in: userIds } },
-  });
-  await prisma.supportTicketEvent.deleteMany({
-    where: { ticket: { userId: { in: userIds } } },
-  });
-  await prisma.supportMessage.deleteMany({
-    where: { ticket: { userId: { in: userIds } } },
-  });
-  await prisma.supportTicket.deleteMany({
-    where: { userId: { in: userIds } },
-  });
-  await prisma.review.deleteMany({
-    where: { id: { in: reviewIds } },
-  });
-  await prisma.queueEntry.deleteMany({
-    where: { branchId: { in: branchIds } },
-  });
-  await prisma.appointment.deleteMany({
-    where: { id: { in: appointmentIds } },
-  });
-  await prisma.queueSession.updateMany({
-    where: { id: { in: sessionIds }, status: { not: "closed" } },
-    data: { status: "closed", closedAt: new Date() },
-  });
-  await prisma.queueSessionLane.deleteMany({
-    where: { sessionId: { in: sessionIds } },
-  });
-  await prisma.queueSession.deleteMany({
-    where: { id: { in: sessionIds } },
-  });
-  await prisma.queueLane.deleteMany({
-    where: { id: { in: laneIds } },
-  });
-  await prisma.queueBranchConfiguration.deleteMany({
-    where: { branchId: { in: branchIds } },
-  });
-  await prisma.branchService.deleteMany({
-    where: { branchId: { in: branchIds } },
-  });
-  await prisma.service.deleteMany({
-    where: { id: { in: serviceIds } },
-  });
-  await prisma.branch.deleteMany({
-    where: { id: { in: branchIds } },
-  });
-  await prisma.business.deleteMany({
-    where: { id: { in: businessIds } },
-  });
-  await prisma.user.deleteMany({
-    where: { id: { in: userIds } },
-  });
+    await prisma.notificationOutbox.deleteMany({
+      where: { notification: { userId: { in: userIds } } },
+    });
+    await prisma.notification.deleteMany({
+      where: { userId: { in: userIds } },
+    });
+    await prisma.supportTicketEvent.deleteMany({
+      where: { ticket: { userId: { in: userIds } } },
+    });
+    await prisma.supportMessage.deleteMany({
+      where: { ticket: { userId: { in: userIds } } },
+    });
+    await prisma.supportTicket.deleteMany({
+      where: { userId: { in: userIds } },
+    });
+    await prisma.review.deleteMany({
+      where: { id: { in: reviewIds } },
+    });
+    await prisma.queueEntry.deleteMany({
+      where: { branchId: { in: branchIds } },
+    });
+    await prisma.appointment.deleteMany({
+      where: { id: { in: appointmentIds } },
+    });
+    await prisma.queueSession.updateMany({
+      where: { id: { in: sessionIds }, status: { not: "closed" } },
+      data: { status: "closed", closedAt: new Date() },
+    });
+    await prisma.queueSessionLane.deleteMany({
+      where: { sessionId: { in: sessionIds } },
+    });
+    await prisma.queueSession.deleteMany({
+      where: { id: { in: sessionIds } },
+    });
+    await prisma.queueLane.deleteMany({
+      where: { id: { in: laneIds } },
+    });
+    await prisma.queueBranchConfiguration.deleteMany({
+      where: { branchId: { in: branchIds } },
+    });
+    await prisma.branchService.deleteMany({
+      where: { branchId: { in: branchIds } },
+    });
+    await prisma.service.deleteMany({
+      where: { id: { in: serviceIds } },
+    });
+    await prisma.branch.deleteMany({
+      where: { id: { in: branchIds } },
+    });
+    await prisma.business.deleteMany({
+      where: { id: { in: businessIds } },
+    });
+    await prisma.user.deleteMany({
+      where: { id: { in: userIds } },
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
 });
 
 test("ticket creation, related entity ownership, server-side priority, idempotency, pagination & privacy", async () => {

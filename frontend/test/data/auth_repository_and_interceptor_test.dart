@@ -484,5 +484,328 @@ void main() {
         const AuthTokens(accessToken: 'new-acc', refreshToken: 'new-ref'),
       );
     });
+
+    test(
+        'network error during refresh preserves tokens, skips session expiration, and allows later recovery',
+        () async {
+      const initialTokens = AuthTokens(
+        accessToken: 'stale-acc',
+        refreshToken: 'ref-1',
+      );
+      final storage = _InMemoryTokenStorage(initialTokens);
+      var expiredCalled = 0;
+      var refreshCalls = 0;
+      var failRefreshWithNetwork = true;
+
+      final adapter = _MockHttpAdapter((options, body) async {
+        if (options.path == '/auth/refresh') {
+          refreshCalls++;
+          if (failRefreshWithNetwork) {
+            throw DioException.connectionError(
+              requestOptions: options,
+              reason: 'Offline',
+            );
+          }
+          return _jsonResponse(200, {
+            'accessToken': 'recovered-acc',
+            'refreshToken': 'ref-2',
+          });
+        }
+        if (options.path == '/auth/me') {
+          if (options.headers['Authorization'] == 'Bearer stale-acc') {
+            return _jsonResponse(401, {'status': 'UNAUTHORIZED'});
+          }
+          if (options.headers['Authorization'] == 'Bearer recovered-acc') {
+            return _jsonResponse(200, {
+              'id': 'user-77',
+              'fullName': 'Recovered User',
+              'phone': '9876543210',
+              'createdAt': '2026-10-01T10:00:00.000Z',
+            });
+          }
+        }
+        return _jsonResponse(500, {'status': 'UNEXPECTED'});
+      });
+
+      final client = DioClient(
+        tokenStorage: storage,
+        baseUrl: 'http://localhost:3000/api/v1',
+        httpClientAdapter: adapter,
+        onSessionExpired: () {
+          expiredCalled++;
+        },
+      );
+      final repo = ApiAuthRepository(
+        dio: client.dio,
+        refreshDio: client.refreshDio,
+        tokenStorage: storage,
+      );
+
+      // Simultaneous 401 requests while offline share one failed refresh and preserve tokens.
+      final results = await Future.wait([
+        client.dio
+            .get<Map<String, dynamic>>('/auth/me')
+            .then<Object?>((r) => r)
+            .catchError((Object e) => e),
+        client.dio
+            .get<Map<String, dynamic>>('/auth/me')
+            .then<Object?>((r) => r)
+            .catchError((Object e) => e),
+      ]);
+
+      expect(refreshCalls, 1);
+      expect(expiredCalled, 0);
+      expect(await storage.readTokens(), initialTokens);
+      for (final result in results) {
+        expect(
+          result,
+          isA<DioException>().having(
+            (e) => e.type,
+            'type',
+            DioExceptionType.connectionError,
+          ),
+        );
+      }
+
+      // restoreSession during a network outage must keep stored tokens intact.
+      expect(await repo.restoreSession(), isNull);
+      expect(expiredCalled, 0);
+      expect(await storage.readTokens(), initialTokens);
+
+      // Once connectivity returns, subsequent call refreshes and succeeds.
+      failRefreshWithNetwork = false;
+      final recovered = await repo.restoreSession();
+      expect(recovered?.fullName, 'Recovered User');
+      expect(expiredCalled, 0);
+      expect(
+        await storage.readTokens(),
+        const AuthTokens(accessToken: 'recovered-acc', refreshToken: 'ref-2'),
+      );
+    });
+
+    test(
+        'timeout or 503 during refresh preserves tokens and avoids logging out the user',
+        () async {
+      const initialTokens = AuthTokens(
+        accessToken: 'stale-acc',
+        refreshToken: 'ref-1',
+      );
+      final storage = _InMemoryTokenStorage(initialTokens);
+      var expiredCalled = 0;
+      var mode = 'timeout';
+
+      final adapter = _MockHttpAdapter((options, body) async {
+        if (options.path == '/auth/refresh') {
+          if (mode == 'timeout') {
+            throw DioException.connectionTimeout(
+              timeout: const Duration(seconds: 5),
+              requestOptions: options,
+            );
+          }
+          return _jsonResponse(503, {'status': 'SERVICE_UNAVAILABLE'});
+        }
+        if (options.path == '/auth/me') {
+          return _jsonResponse(401, {'status': 'UNAUTHORIZED'});
+        }
+        return _jsonResponse(500, {'status': 'UNEXPECTED'});
+      });
+
+      final client = DioClient(
+        tokenStorage: storage,
+        baseUrl: 'http://localhost:3000/api/v1',
+        httpClientAdapter: adapter,
+        onSessionExpired: () {
+          expiredCalled++;
+        },
+      );
+      final repo = ApiAuthRepository(
+        dio: client.dio,
+        refreshDio: client.refreshDio,
+        tokenStorage: storage,
+      );
+
+      await expectLater(
+        repo.getMe,
+        throwsA(
+          isA<ApiException>().having((e) => e.code, 'code', 'TIMEOUT'),
+        ),
+      );
+      expect(expiredCalled, 0);
+      expect(await storage.readTokens(), initialTokens);
+
+      mode = 'server_error';
+      await expectLater(
+        repo.getMe,
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 503)),
+      );
+      expect(expiredCalled, 0);
+      expect(await storage.readTokens(), initialTokens);
+
+      expect(await repo.restoreSession(), isNull);
+      expect(expiredCalled, 0);
+      expect(await storage.readTokens(), initialTokens);
+    });
+
+    test(
+        '409 SESSION_ROTATION_CONFLICT and 429 RATE_LIMIT_EXCEEDED preserve tokens without logging out',
+        () async {
+      const initialTokens = AuthTokens(
+        accessToken: 'stale-acc',
+        refreshToken: 'ref-1',
+      );
+      final storage = _InMemoryTokenStorage(initialTokens);
+      var expiredCalled = 0;
+      var statusToReturn = 409;
+      var codeToReturn = 'SESSION_ROTATION_CONFLICT';
+      var rotateInStorageDuringRefresh = false;
+
+      final adapter = _MockHttpAdapter((options, body) async {
+        if (options.path == '/auth/refresh') {
+          if (rotateInStorageDuringRefresh) {
+            await storage.saveTokens(
+              const AuthTokens(accessToken: 'already-rotated-acc', refreshToken: 'ref-2'),
+            );
+          }
+          return _jsonResponse(statusToReturn, {'status': codeToReturn});
+        }
+        if (options.path == '/auth/me') {
+          if (options.headers['Authorization'] == 'Bearer already-rotated-acc') {
+            return _jsonResponse(200, {
+              'id': 'user-88',
+              'fullName': 'Concurrent Recovery',
+              'phone': '9876543210',
+              'createdAt': '2026-10-01T10:00:00.000Z',
+            });
+          }
+          return _jsonResponse(401, {'status': 'UNAUTHORIZED'});
+        }
+        return _jsonResponse(500, {'status': 'UNEXPECTED'});
+      });
+
+      final client = DioClient(
+        tokenStorage: storage,
+        baseUrl: 'http://localhost:3000/api/v1',
+        httpClientAdapter: adapter,
+        onSessionExpired: () {
+          expiredCalled++;
+        },
+      );
+      final repo = ApiAuthRepository(
+        dio: client.dio,
+        refreshDio: client.refreshDio,
+        tokenStorage: storage,
+      );
+
+      // 409 SESSION_ROTATION_CONFLICT preserves tokens and does not fire onSessionExpired.
+      await expectLater(
+        repo.getMe,
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 409)
+              .having((e) => e.code, 'code', 'SESSION_ROTATION_CONFLICT'),
+        ),
+      );
+      expect(expiredCalled, 0);
+      expect(await storage.readTokens(), initialTokens);
+      expect(await repo.restoreSession(), isNull);
+      expect(expiredCalled, 0);
+      expect(await storage.readTokens(), initialTokens);
+
+      // 429 RATE_LIMIT_EXCEEDED preserves tokens and does not fire onSessionExpired.
+      statusToReturn = 429;
+      codeToReturn = 'RATE_LIMIT_EXCEEDED';
+      await expectLater(
+        repo.getMe,
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 429)),
+      );
+      expect(expiredCalled, 0);
+      expect(await storage.readTokens(), initialTokens);
+
+      // If another caller rotated tokens in storage while 409 SESSION_ROTATION_CONFLICT returned, retry succeeds seamlessly.
+      statusToReturn = 409;
+      codeToReturn = 'SESSION_ROTATION_CONFLICT';
+      rotateInStorageDuringRefresh = true;
+      final user = await repo.getMe();
+      expect(user.fullName, 'Concurrent Recovery');
+      expect(expiredCalled, 0);
+    });
+
+    test(
+        '409 REFRESH_TOKEN_REUSED, 403 ACCOUNT_INACTIVE, and repeated 401 never loop and expire session cleanly',
+        () async {
+      final storage = _InMemoryTokenStorage(
+        const AuthTokens(accessToken: 'stale-acc', refreshToken: 'ref-1'),
+      );
+      var expiredCalled = 0;
+      var refreshCalls = 0;
+      var refreshStatus = 409;
+      var refreshCode = 'REFRESH_TOKEN_REUSED';
+
+      final adapter = _MockHttpAdapter((options, body) async {
+        if (options.path == '/auth/refresh') {
+          refreshCalls++;
+          if (refreshStatus == 200) {
+            return _jsonResponse(200, {
+              'accessToken': 'fresh-acc',
+              'refreshToken': 'ref-2',
+            });
+          }
+          return _jsonResponse(refreshStatus, {'status': refreshCode});
+        }
+        if (options.path == '/auth/me') {
+          return _jsonResponse(401, {'status': 'UNAUTHORIZED'});
+        }
+        return _jsonResponse(500, {'status': 'UNEXPECTED'});
+      });
+
+      final client = DioClient(
+        tokenStorage: storage,
+        baseUrl: 'http://localhost:3000/api/v1',
+        httpClientAdapter: adapter,
+        onSessionExpired: () {
+          expiredCalled++;
+        },
+      );
+      final repo = ApiAuthRepository(
+        dio: client.dio,
+        refreshDio: client.refreshDio,
+        tokenStorage: storage,
+      );
+
+      // 409 REFRESH_TOKEN_REUSED MUST clear tokens and expire session.
+      await expectLater(
+        repo.getMe,
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(refreshCalls, 1);
+      expect(expiredCalled, 1);
+      expect(await storage.readTokens(), isNull);
+
+      // 403 ACCOUNT_INACTIVE MUST clear tokens and expire session.
+      await storage.saveTokens(
+        const AuthTokens(accessToken: 'stale-acc', refreshToken: 'ref-1'),
+      );
+      refreshStatus = 403;
+      refreshCode = 'ACCOUNT_INACTIVE';
+      await expectLater(
+        repo.getMe,
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(refreshCalls, 2);
+      expect(expiredCalled, 2);
+      expect(await storage.readTokens(), isNull);
+
+      // Even if refresh succeeds (200) but retried /auth/me still returns 401 (e.g. account deactivated mid-flight),
+      // AuthInterceptor must not retry infinitely (exactly 1 refresh call).
+      await storage.saveTokens(
+        const AuthTokens(accessToken: 'stale-acc', refreshToken: 'ref-1'),
+      );
+      refreshStatus = 200;
+      await expectLater(
+        repo.getMe,
+        throwsA(isA<ApiException>().having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(refreshCalls, 3);
+    });
   });
 }

@@ -97,6 +97,12 @@ class ApiAuthRepository implements AuthRepository {
     }
   }
 
+  bool _shouldPreserveTokensOnRefreshError(ApiException error) {
+    return error.isUncertainOutcome ||
+        error.statusCode == 429 ||
+        (error.statusCode == 409 && error.code == 'SESSION_ROTATION_CONFLICT');
+  }
+
   @override
   Future<AuthTokens> refreshSession(String refreshToken) async {
     try {
@@ -129,7 +135,7 @@ class ApiAuthRepository implements AuthRepository {
       return tokens;
     } on DioException catch (error) {
       final apiError = ApiException.fromDioException(error);
-      if (!apiError.isNetworkError) {
+      if (!_shouldPreserveTokensOnRefreshError(apiError)) {
         await _tokenStorage.clearTokens();
       }
       throw apiError;
@@ -163,7 +169,7 @@ class ApiAuthRepository implements AuthRepository {
       }
       return await getMe();
     } on ApiException catch (error) {
-      if (!error.isNetworkError) {
+      if (!_shouldPreserveTokensOnRefreshError(error)) {
         await _tokenStorage.clearTokens();
       }
       return null;

@@ -37,8 +37,27 @@ export const verifyAccessToken = async (
   return payload;
 };
 
+const REFRESH_TOKEN_UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export const generateRefreshToken = (): string => {
   return randomBytes(32).toString("base64url");
+};
+
+export const generateSessionRefreshToken = (sessionId: string): string => {
+  return `${sessionId}.${generateRefreshToken()}`;
+};
+
+export const parseRefreshTokenSessionId = (token: string): string | null => {
+  const dotIndex = token.indexOf(".");
+  if (dotIndex <= 0 || dotIndex >= token.length - 1) {
+    return null;
+  }
+
+  const candidateSessionId = token.slice(0, dotIndex);
+  return REFRESH_TOKEN_UUID_REGEX.test(candidateSessionId)
+    ? candidateSessionId
+    : null;
 };
 
 export const hashRefreshToken = (token: string): string => {

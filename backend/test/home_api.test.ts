@@ -1,10 +1,9 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { prisma } from "../src/lib/prisma.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 import {
   DEVELOPMENT_OTP_TEST_CODE,
   DEVELOPMENT_OTP_TEST_PHONE,
@@ -12,9 +11,11 @@ import {
 import { generateAccessToken } from "../src/utils/jwt_utils.js";
 import { sendSignupOtpSchema } from "../src/validators/auth_validator.js";
 
+initTestDatabase();
 process.env.NODE_ENV = "development";
 process.env.OTP_TEST_MODE = "true";
 
+const { prisma } = await import("../src/lib/prisma.js");
 const { app } = await import("../src/app.js");
 
 const fixturePrefix = `home-api-test-${randomUUID()}`;

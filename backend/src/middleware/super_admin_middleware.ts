@@ -14,25 +14,32 @@ const extractCorrelationId = (
   return randomUUID();
 };
 
+export const createSuperAdminMiddleware = (
+  resolveAdmin: typeof resolveActivePlatformAdmin = resolveActivePlatformAdmin,
+): RequestHandler => {
+  return async (req, res, next) => {
+    if (!req.userId) {
+      res.status(401).json({ status: "UNAUTHORIZED" });
+      return;
+    }
+
+    const resolution = await resolveAdmin(req.userId);
+    if (resolution.status !== "AUTHORIZED") {
+      res.status(403).json({ status: "SUPER_ADMIN_REQUIRED" });
+      return;
+    }
+
+    req.platformAdmin = resolution.admin;
+    req.correlationId = extractCorrelationId(
+      req.get("x-correlation-id") ?? req.get("x-request-id"),
+    );
+    next();
+  };
+};
+
 /**
  * Enforces database-backed active platform super-admin authorization on every request
  * so privilege revocations take effect immediately regardless of JWT lifetime.
  */
-export const superAdminMiddleware: RequestHandler = async (req, res, next) => {
-  if (!req.userId) {
-    res.status(401).json({ status: "UNAUTHORIZED" });
-    return;
-  }
-
-  const resolution = await resolveActivePlatformAdmin(req.userId);
-  if (resolution.status !== "AUTHORIZED") {
-    res.status(403).json({ status: "SUPER_ADMIN_REQUIRED" });
-    return;
-  }
-
-  req.platformAdmin = resolution.admin;
-  req.correlationId = extractCorrelationId(
-    req.get("x-correlation-id") ?? req.get("x-request-id"),
-  );
-  next();
-};
+export const superAdminMiddleware: RequestHandler =
+  createSuperAdminMiddleware();

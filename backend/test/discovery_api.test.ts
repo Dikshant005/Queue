@@ -1,11 +1,13 @@
-import "dotenv/config";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
-import { prisma } from "../src/lib/prisma.js";
+import { initTestDatabase } from "./helpers/test_db.js";
 
+initTestDatabase();
+
+const { prisma } = await import("../src/lib/prisma.js");
 const { app } = await import("../src/app.js");
 
 const fixturePrefix = `discovery-api-${randomUUID()}`;

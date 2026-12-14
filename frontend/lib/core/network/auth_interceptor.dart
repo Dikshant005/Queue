@@ -76,14 +76,14 @@ class AuthInterceptor extends Interceptor {
       return;
     }
 
-    final refreshedTokens =
-        await _refreshTokensSingleFlight(failedAccessToken);
-    if (refreshedTokens == null || !refreshedTokens.hasValidPair) {
-      handler.next(err);
-      return;
-    }
-
     try {
+      final refreshedTokens =
+          await _refreshTokensSingleFlight(failedAccessToken);
+      if (refreshedTokens == null || !refreshedTokens.hasValidPair) {
+        handler.next(err);
+        return;
+      }
+
       final retryOptions = err.requestOptions;
       retryOptions.headers['Authorization'] =
           'Bearer ${refreshedTokens.accessToken}';
@@ -92,8 +92,8 @@ class AuthInterceptor extends Interceptor {
 
       final response = await _refreshAndRetryDio.fetch<dynamic>(retryOptions);
       handler.resolve(response);
-    } on DioException catch (retryError) {
-      handler.next(retryError);
+    } on DioException catch (retryOrRefreshError) {
+      handler.next(retryOrRefreshError);
     } catch (_) {
       handler.next(err);
     }
@@ -161,12 +161,52 @@ class AuthInterceptor extends Interceptor {
       );
       await _tokenStorage.saveTokens(nextTokens);
       return nextTokens;
+    } on DioException catch (error) {
+      if (_shouldPreserveTokensOnRefreshError(error)) {
+        if (error.response?.statusCode == 409) {
+          final latest = await _tokenStorage.readTokens();
+          if (latest != null &&
+              latest.hasValidPair &&
+              latest.accessToken != failedAccessToken) {
+            return latest;
+          }
+        }
+        // Network timeouts, disconnects, 5xx/429, or legitimate concurrent rotation conflicts preserve stored tokens.
+        rethrow;
+      }
+      await _handleRefreshFailure();
+      return null;
     } catch (_) {
       await _handleRefreshFailure();
       return null;
     } finally {
       _activeRefreshFuture = null;
     }
+  }
+
+  String? _extractBackendStatusCode(dynamic data) {
+    if (data is Map) {
+      final raw = data['status']?.toString().trim();
+      if (raw != null && raw.isNotEmpty) {
+        return raw;
+      }
+    }
+    return null;
+  }
+
+  bool _shouldPreserveTokensOnRefreshError(DioException error) {
+    final statusCode = error.response?.statusCode;
+    if (statusCode == null) {
+      return true;
+    }
+    if (statusCode >= 500 || statusCode == 429) {
+      return true;
+    }
+    if (statusCode == 409) {
+      return _extractBackendStatusCode(error.response?.data) ==
+          'SESSION_ROTATION_CONFLICT';
+    }
+    return false;
   }
 
   Future<void> _handleRefreshFailure() async {

@@ -22,8 +22,15 @@ export const hashOtp = (otp: string): string => {
 }
 
 export const verifyOtpHash = (otp: string, storedHash: string): boolean => {
-  return hashOtp(otp) === storedHash;
-}
+  const expectedHash = hashOtp(otp);
+  const expectedBuffer = Buffer.from(expectedHash, "utf8");
+  const storedBuffer = Buffer.from(storedHash, "utf8");
+  if (expectedBuffer.length !== storedBuffer.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(expectedBuffer, storedBuffer);
+};
 
 export const otpExpiry = (): Date => {
   const expiryMinutes = getOtpExpiryMinutes();
@@ -97,8 +104,9 @@ export const storeOtpRequest = async (
 export const updateOtpDeliveryStatus = async (
   id: string,
   deliveryStatus: "sent" | "failed",
+  client: OtpRequestClient = prisma,
 ): Promise<void> => {
-  const result = await prisma.otpRequest.updateMany({
+  const result = await client.otpRequest.updateMany({
     where: { id, deliveryStatus: "pending" },
     data: { deliveryStatus },
   });
@@ -113,6 +121,26 @@ export const getLatestOtpRequest = async (
 ) => {
   return client.otpRequest.findFirst({
     where: { phone },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+};
+
+export const getLatestSentOtpRequest = async (
+  phone: string,
+  client: OtpRequestClient = prisma,
+) => {
+  return client.otpRequest.findFirst({
+    where: { phone, deliveryStatus: "sent" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+};
+
+export const getLatestActiveOtpForCooldown = async (
+  phone: string,
+  client: OtpRequestClient = prisma,
+) => {
+  return client.otpRequest.findFirst({
+    where: { phone, deliveryStatus: { in: ["pending", "sent"] } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
   });
 };

@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { Pool, type PoolClient } from "pg";
+import {
+  initTestDatabase,
+  REQUIRED_TEST_DATABASE_NAME,
+} from "./helpers/test_db.js";
 
 const migrationSql = await readFile(
   new URL(
@@ -62,16 +66,7 @@ test("queue session lane IDs are immutable", () => {
   );
 });
 
-const testDatabaseUrl = process.env.QUEUE_INTEGRITY_TEST_DATABASE_URL;
-const testDatabaseName = testDatabaseUrl
-  ? decodeURIComponent(new URL(testDatabaseUrl).pathname.slice(1))
-  : "";
-
-if (testDatabaseUrl && !/(^|[_-])test($|[_-])/i.test(testDatabaseName)) {
-  throw new Error(
-    "QUEUE_INTEGRITY_TEST_DATABASE_URL must point to a dedicated test database",
-  );
-}
+const testDatabaseUrl = initTestDatabase();
 
 const delay = (milliseconds: number) =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -261,11 +256,8 @@ const insertSessionLane = (
       `T${fixture.laneIds.indexOf(laneId)}`],
   );
 
-const integrationTest = testDatabaseUrl ? test : test.skip;
-
-integrationTest(
+test(
   "PostgreSQL queue migration integrity",
-  { skip: !testDatabaseUrl },
   async (t) => {
     const pool = new Pool({ connectionString: testDatabaseUrl, max: 4 });
     const setupClient = await pool.connect();
@@ -278,7 +270,7 @@ integrationTest(
                 to_regclass('public.queue_session_lanes') AS session_lanes,
                 to_regprocedure('public.set_queue_capacity_actor_context(public."QueueAuditActorType",uuid,uuid,text)') AS context_setter`,
       );
-      assert.equal(currentDb.rows[0].database_name, testDatabaseName);
+      assert.equal(currentDb.rows[0].database_name, REQUIRED_TEST_DATABASE_NAME);
       assert.ok(currentDb.rows[0].session_lanes, "queue migration must already be applied");
       assert.ok(currentDb.rows[0].context_setter, "capacity context function must exist");
 
