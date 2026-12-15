@@ -48,9 +48,9 @@ npx prisma migrate deploy --config prisma7.config.ts
 2. Configure service settings:
    - **Root Directory:** `backend`
    - **Runtime:** `Node` (Node 22 recommended; matches `node:22` ESM + native `fetch` support)
-   - **Build Command:**
+   - **Build Command:** (includes `--include=dev` so `NODE_ENV=production` does not omit `typescript`, `prisma`, and `@types/*` packages needed at build time)
      ```sh
-     npm ci && npx prisma generate --schema prisma/schema.prisma && npm run build
+     npm ci --include=dev && npx prisma generate --schema prisma/schema.prisma && npm run build
      ```
    - **Start Command:**
      ```sh
