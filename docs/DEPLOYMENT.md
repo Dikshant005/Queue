@@ -23,11 +23,13 @@ Never share `JWT_SECRET`, `OTP_SECRET`, `DATABASE_URL`, or SMS provider quotas b
 
 ---
 
-## 2. Managed PostgreSQL Setup & Migrations
+## 2. Managed PostgreSQL (Neon) Setup & Migrations
 
-1. Provision a PostgreSQL instance (PostgreSQL 16+ recommended) with TLS required.
-2. Obtain the pooled/direct connection string with SSL enforced (`?sslmode=require`).
-3. Apply Prisma schema migrations from a controlled CI step or administrator workstation **targeting the intended database only** (never the local dev `flowguard` database):
+1. Provision a PostgreSQL instance (e.g. Neon PostgreSQL 16+ with TLS required).
+2. Obtain **both** Neon connection strings with SSL enforced (`?sslmode=require`):
+   - **Pooled URL (`DATABASE_URL`)**: Neon `-pooler` endpoint used by the Express runtime (`src/lib/prisma.ts`) for application queries.
+   - **Direct URL (`DIRECT_URL`)**: Neon direct non-pooled endpoint used strictly by Prisma CLI (`prisma7.config.ts`) for `prisma migrate` commands (advisory locks and DDL require a non-pooled session). Missing `DIRECT_URL` causes Prisma CLI migration commands to fail immediately without falling back to `DATABASE_URL`.
+3. Apply Prisma schema migrations from a controlled CI step or administrator workstation **targeting `DIRECT_URL` for the intended environment only** (never the local dev `flowguard` database):
 
 ```sh
 cd backend
@@ -63,7 +65,8 @@ npx prisma migrate deploy --config prisma7.config.ts
 | `NODE_ENV` | `production` |
 | `PORT` | Injected automatically by Render; `index.ts` listens on `process.env.PORT` bound to all interfaces (`0.0.0.0` / `::`). |
 | `SHUTDOWN_TIMEOUT_MS` | `10000` (bounded graceful drain timeout for Render `SIGTERM` restarts/deploys). |
-| `DATABASE_URL` | External managed PostgreSQL URI (`postgresql://...?sslmode=require`). |
+| `DATABASE_URL` | External managed PostgreSQL **pooled** URI used by backend runtime (`postgresql://...-pooler...?sslmode=require`). |
+| `DIRECT_URL` | External managed PostgreSQL **direct (non-pooled)** URI required by Prisma CLI migrations (`postgresql://...?sslmode=require`). Recommended on Render if running pre-deploy migrations; never falls back to `DATABASE_URL`. |
 | `JWT_SECRET` | Cryptographically random secret (`>= 32` chars, distinct from `OTP_SECRET`, no placeholders). |
 | `JWT_EXPIRES_IN` | `15m` |
 | `REFRESH_TOKEN_EXPIRES_IN` | `30d` |

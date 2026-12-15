@@ -246,28 +246,30 @@ const validateSecret = (
   return trimmed;
 };
 
+const validatePostgresUrl = (raw: string | undefined, name: string): void => {
+  const trimmed = raw?.trim();
+  if (!trimmed) {
+    throw new Error(`${name} environment variable is missing.`);
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error(`${name} environment variable must be a valid URL.`);
+  }
+  if (parsed.protocol !== "postgresql:" && parsed.protocol !== "postgres:") {
+    throw new Error(`${name} must use postgresql:// or postgres:// protocol.`);
+  }
+};
+
 export const validateRuntimeEnvironment = (
   env: Record<string, string | undefined> = process.env,
 ): void => {
   const isProduction = env.NODE_ENV === "production";
 
-  const dbUrlRaw = env.DATABASE_URL?.trim();
-  if (!dbUrlRaw) {
-    throw new Error("DATABASE_URL environment variable is missing.");
-  }
-  let parsedDbUrl: URL;
-  try {
-    parsedDbUrl = new URL(dbUrlRaw);
-  } catch {
-    throw new Error("DATABASE_URL environment variable must be a valid URL.");
-  }
-  if (
-    parsedDbUrl.protocol !== "postgresql:" &&
-    parsedDbUrl.protocol !== "postgres:"
-  ) {
-    throw new Error(
-      "DATABASE_URL must use postgresql:// or postgres:// protocol.",
-    );
+  validatePostgresUrl(env.DATABASE_URL, "DATABASE_URL");
+  if (env.DIRECT_URL !== undefined && env.DIRECT_URL.trim() !== "") {
+    validatePostgresUrl(env.DIRECT_URL, "DIRECT_URL");
   }
 
   const jwtSecret = validateSecret(env.JWT_SECRET, "JWT_SECRET", isProduction);

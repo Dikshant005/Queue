@@ -9,6 +9,7 @@ import {
   TEST_DATABASE_ENV_VAR,
   validateTestDatabaseUrl,
 } from "./helpers/test_db.js";
+import { validateRuntimeEnvironment } from "../src/config/env_config.js";
 
 const backendRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -135,4 +136,94 @@ test("DB-backed test files fail fast when FLOWGUARD_TEST_DATABASE_URL is missing
       /flowguard_test/,
     );
   }
+});
+
+test("prisma7.config.ts requires DIRECT_URL for migrations without DATABASE_URL fallback, while allowing generate", () => {
+  const envWithoutDirect = {
+    ...process.env,
+    DATABASE_URL: "postgresql://u:p@pooler.example.com:5432/flowguard",
+  };
+  delete envWithoutDirect.DIRECT_URL;
+
+  const missingDirect = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "-e",
+      "process.argv=['node','prisma','migrate','deploy'];import('./prisma7.config.ts')",
+    ],
+    {
+      cwd: backendRoot,
+      env: envWithoutDirect,
+      encoding: "utf8",
+    },
+  );
+  assert.notEqual(missingDirect.status, 0);
+  assert.match(`${missingDirect.stderr}\n${missingDirect.stdout}`, /DIRECT_URL/);
+
+  const generateWithoutDirect = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "-e",
+      "process.argv=['node','prisma','generate'];import('./prisma7.config.ts').then((m)=>console.log(JSON.stringify(m.default.datasource??null)))",
+    ],
+    {
+      cwd: backendRoot,
+      env: envWithoutDirect,
+      encoding: "utf8",
+    },
+  );
+  assert.equal(generateWithoutDirect.status, 0, generateWithoutDirect.stderr);
+
+  const directUrl = "postgresql://u:p@direct.example.com:5432/flowguard_prod";
+  const withDirect = spawnSync(
+    process.execPath,
+    [
+      "--import",
+      "tsx",
+      "-e",
+      "process.argv=['node','prisma','migrate','deploy'];import('./prisma7.config.ts').then((m)=>console.log(m.default.datasource?.url??''))",
+    ],
+    {
+      cwd: backendRoot,
+      env: { ...envWithoutDirect, DIRECT_URL: directUrl },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(withDirect.status, 0, withDirect.stderr);
+  assert.match(withDirect.stdout, /direct\.example\.com/);
+});
+
+test("validateRuntimeEnvironment uses DATABASE_URL at runtime and validates optional DIRECT_URL protocol", () => {
+  const validRuntimeEnv = {
+    NODE_ENV: "production",
+    DATABASE_URL: "postgresql://u:p@pooler.example.com:5432/flowguard_prod?sslmode=require",
+    JWT_SECRET: "r4nd0m-jwt-s3cr3t-with-high-entropY-value-1234",
+    OTP_SECRET: "an0th3r-otp-s3cr3t-with-high-entropY-value-5678",
+    JWT_EXPIRES_IN: "15m",
+    REFRESH_TOKEN_EXPIRES_IN: "30d",
+    OTP_EXPIRY: "5",
+    OTP_TEST_MODE: "false",
+    OTP_PROVIDER: "textplate",
+    TEXTPLATE_API_TOKEN: "live-token",
+    TEXTPLATE_OTP_TEMPLATE_ID: "live-tpl",
+    TEXTPLATE_TRIAL_MAX_SENDS: "100",
+    CORS_ORIGINS: "https://dashboard.flowguard.example",
+  };
+
+  // Runtime succeeds with DATABASE_URL alone.
+  assert.doesNotThrow(() => validateRuntimeEnvironment(validRuntimeEnv));
+
+  // Optional DIRECT_URL must use postgres/postgresql protocol when set.
+  assert.throws(
+    () =>
+      validateRuntimeEnvironment({
+        ...validRuntimeEnv,
+        DIRECT_URL: "http://not-postgres.example.com/db",
+      }),
+    /DIRECT_URL/,
+  );
 });
