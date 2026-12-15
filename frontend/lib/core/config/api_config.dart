@@ -1,8 +1,7 @@
-import 'package:flutter/foundation.dart';
-
 /// Environment-driven API and timeout configuration.
 ///
-/// Configure the backend URL with `--dart-define=API_BASE_URL=...`.
+/// Uses the hosted production backend by default, or an explicit override via
+/// `--dart-define=API_BASE_URL=...`.
 class ApiConfig {
   ApiConfig._();
 
@@ -16,28 +15,29 @@ class ApiConfig {
     defaultValue: false,
   );
 
-  static const String androidEmulatorDefaultUrl = 'http://10.0.2.2:3000';
-  static const String localDefaultUrl = 'http://localhost:3000';
+  static const String productionDefaultUrl = 'https://queue-prvb.onrender.com';
 
   static const Duration connectTimeout = Duration(seconds: 15);
   static const Duration receiveTimeout = Duration(seconds: 15);
   static const Duration sendTimeout = Duration(seconds: 15);
 
-  /// Resolves the backend origin without a trailing slash.
+  /// Resolves the backend origin without a trailing slash or `/api/v1` suffix.
   static String get baseUrl => resolveBaseUrl(_envApiBaseUrl);
 
   /// Resolves the versioned customer API base URL (`/api/v1`).
-  static String get apiV1BaseUrl => '$baseUrl/api/v1';
+  static String get apiV1BaseUrl => resolveApiV1BaseUrl(_envApiBaseUrl);
 
-  /// Normalizes a configured URL or falls back to the platform local origin.
+  /// Normalizes a configured URL or falls back to the hosted production origin.
   static String resolveBaseUrl(String configuredUrl) {
-    final trimmed = configuredUrl.trim();
+    final trimmed = configuredUrl.trim().replaceFirst(RegExp(r'/+$'), '');
     if (trimmed.isNotEmpty) {
-      return trimmed.replaceFirst(RegExp(r'/+$'), '');
+      return trimmed.replaceFirst(RegExp(r'/api/v1$'), '');
     }
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return androidEmulatorDefaultUrl;
-    }
-    return localDefaultUrl;
+    return productionDefaultUrl;
+  }
+
+  /// Resolves a versioned `/api/v1` base URL without duplicating `/api/v1`.
+  static String resolveApiV1BaseUrl(String configuredUrl) {
+    return '${resolveBaseUrl(configuredUrl)}/api/v1';
   }
 }

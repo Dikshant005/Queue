@@ -47,7 +47,20 @@ void main() {
   });
 
   group('ApiConfig', () {
-    test('strips trailing slashes from configured URL', () {
+    test('defaults to the hosted production backend without local fallback', () {
+      expect(ApiConfig.baseUrl, 'https://queue-prvb.onrender.com');
+      expect(ApiConfig.apiV1BaseUrl, 'https://queue-prvb.onrender.com/api/v1');
+      expect(
+        ApiConfig.resolveBaseUrl(''),
+        'https://queue-prvb.onrender.com',
+      );
+      expect(
+        ApiConfig.resolveApiV1BaseUrl('   '),
+        'https://queue-prvb.onrender.com/api/v1',
+      );
+    });
+
+    test('strips trailing slashes and avoids duplicating /api/v1', () {
       expect(
         ApiConfig.resolveBaseUrl('https://api.example.com///'),
         'https://api.example.com',
@@ -55,6 +68,14 @@ void main() {
       expect(
         ApiConfig.resolveBaseUrl('http://192.168.1.50:3000/'),
         'http://192.168.1.50:3000',
+      );
+      expect(
+        ApiConfig.resolveApiV1BaseUrl('https://queue-prvb.onrender.com/api/v1/'),
+        'https://queue-prvb.onrender.com/api/v1',
+      );
+      expect(
+        ApiConfig.resolveApiV1BaseUrl('https://queue-prvb.onrender.com'),
+        'https://queue-prvb.onrender.com/api/v1',
       );
     });
   });
