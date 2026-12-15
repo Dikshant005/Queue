@@ -5,7 +5,8 @@
   "main": "dist/src/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",
-    "build": "tsc",
+    "build": "tsc && npm run verify:build",
+    "verify:build": "node scripts/verify_build.mjs",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/home_api.test.ts test/discovery_api.test.ts test/favorites_api.test.ts",
